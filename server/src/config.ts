@@ -1,0 +1,48 @@
+import { resolve } from 'node:path';
+
+export interface Config {
+  host: string;
+  port: number;
+  llamaUrl: string;
+  llamaApiKey: string;
+  dataDir: string;
+  webDir: string;
+  trustProxy: boolean;
+  rateLimitPerMinute: number;
+  authFailuresPerMinute: number;
+  maxBodyBytes: number;
+  maxTokens: number;
+  maxMessages: number;
+  concurrency: number;
+  queueSize: number;
+  queuePerKey: number;
+  requestTimeoutMs: number;
+}
+
+function int(value: string | undefined, fallback: number, min = 1): number {
+  const n = Number(value);
+  return value !== undefined && value !== '' && Number.isInteger(n) && n >= min ? n : fallback;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // Relative paths are resolved from the repository root, wherever npm runs the script.
+  const root = resolve(import.meta.dirname, '../..');
+  return {
+    host: env.HOST || '127.0.0.1',
+    port: int(env.PORT, 3000, 0),
+    llamaUrl: (env.LLAMA_URL || 'http://127.0.0.1:8080').replace(/\/+$/, ''),
+    llamaApiKey: env.LLAMA_API_KEY || '',
+    dataDir: resolve(root, env.DATA_DIR || 'data'),
+    webDir: resolve(root, 'web/dist'),
+    trustProxy: env.TRUST_PROXY === 'true',
+    rateLimitPerMinute: int(env.RATE_LIMIT_PER_MINUTE, 60),
+    authFailuresPerMinute: int(env.AUTH_FAILURES_PER_MINUTE, 10),
+    maxBodyBytes: int(env.MAX_BODY_MB, 25) * 1024 * 1024,
+    maxTokens: int(env.MAX_TOKENS, 8192),
+    maxMessages: int(env.MAX_MESSAGES, 400),
+    concurrency: int(env.CONCURRENCY, 1),
+    queueSize: int(env.QUEUE_SIZE, 8, 0),
+    queuePerKey: int(env.QUEUE_PER_KEY, 2),
+    requestTimeoutMs: int(env.REQUEST_TIMEOUT_SECONDS, 1800) * 1000,
+  };
+}
