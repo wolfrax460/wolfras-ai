@@ -39,6 +39,10 @@ Commands on the real computer always ask first, in every mode. WSL and Windows S
 
 The mode menu by the message box: **Ask first** approves every command. **Auto in sandbox** runs sandboxed commands without asking; only use it when the workspace holds nothing private. **Plan only** reads and plans but changes nothing.
 
+## Working in your own folders
+
+Press **Folder** by the message box and paste a full path, such as `D:\projects\mysite`. The AI's file tools and commands then work there; leave it empty to go back to the private workspace. Changes ask first, unless you choose **Auto-edit files**. A whole drive and Wolfras AI's own folder are refused.
+
 ## Agent features
 
 - `data/workspace/WOLFRAS.md`: notes the AI reads in every chat (like CLAUDE.md). It can add to it with your approval.

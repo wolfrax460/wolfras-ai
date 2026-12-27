@@ -365,6 +365,17 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
 
   // ---- Agent tools: they act from this computer, so admin only ----
   if (config.agentEnabled) {
+    app.get('/api/agent/folder', { onRequest: adminOnly }, async () => ({ folder: agent.folder() }));
+    app.post<{ Body: { folder?: unknown } }>('/api/agent/folder', { onRequest: adminOnly }, async (req, reply) => {
+      if (typeof req.body?.folder !== 'string') throw new BadRequest('"folder" is required');
+      try {
+        agent.setFolder(req.body.folder);
+      } catch (error) {
+        if (error instanceof ToolError) return fail(reply, 400, error.message);
+        throw error;
+      }
+      return { folder: agent.folder() };
+    });
     app.get('/api/agent/context', { onRequest: adminOnly }, async () => ({ text: agent.context() }));
     app.get('/api/agent/tools', { onRequest: adminOnly }, async () => ({ tools: agent.definitions() }));
     app.post<{ Body: { name?: unknown; arguments?: unknown; approved?: unknown } }>(
@@ -374,7 +385,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         const { name, arguments: args, approved } = req.body ?? {};
         const input = typeof args === 'object' && args ? (args as Record<string, unknown>) : {};
         if (typeof name !== 'string') throw new BadRequest('"name" is required');
-        if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true, sandboxed: agent.isSandboxed(name, input) };
+        if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true, sandboxed: agent.isSandboxed(name, input), edit: agent.isEdit(name) };
         try {
           return { text: await agent.call(name, input, approved === true) };
         } catch (error) {

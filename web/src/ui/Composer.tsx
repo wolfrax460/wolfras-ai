@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MAX_SECONDS, record, toWav, type Recording } from '../lib/audio';
 import { uid } from '../lib/db';
 import { readFile } from '../lib/files';
+import { agentFolder, setAgentFolder } from '../lib/api';
 import { modelName } from '../lib/models';
 import { THINKING } from '../lib/request';
 import type { Attachment, Capabilities, ModelEntry, Settings, ThinkingLevel } from '../lib/types';
@@ -183,6 +184,7 @@ export function Composer(props: Props) {
                 }
               }}
             />
+            {props.onMode && <FolderButton apiKey={settings.apiKey} />}
             {props.onMode && (
               <select
                 className="model-picker" aria-label="Permission mode" title="What the AI may do without asking"
@@ -190,6 +192,7 @@ export function Composer(props: Props) {
                 onChange={(e) => props.onMode!(e.target.value as Settings['permissionMode'])}
               >
                 <option value="ask">Ask first</option>
+                <option value="edits">Auto-edit files</option>
                 <option value="auto">Auto in sandbox</option>
                 <option value="plan">Plan only</option>
               </select>
@@ -251,5 +254,23 @@ export function Composer(props: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+/** The folder on this computer the AI reads and edits. */
+function FolderButton({ apiKey }: { apiKey: string }) {
+  const [folder, setFolder] = useState('');
+  useEffect(() => {
+    agentFolder(apiKey).then((r) => setFolder(r.folder), () => {});
+  }, [apiKey]);
+  const pick = () => {
+    const next = prompt('Full path of the folder to work in (leave empty for the private workspace):', folder);
+    if (next === null) return;
+    setAgentFolder(apiKey, next).then((r) => setFolder(r.folder), (e: Error) => alert(e.message));
+  };
+  return (
+    <button type="button" className="thinking" aria-label="Working folder" title={folder || 'Private workspace'} onClick={pick}>
+      {folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'Folder'}
+    </button>
   );
 }

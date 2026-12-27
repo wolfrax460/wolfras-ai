@@ -40,7 +40,7 @@ export interface Settings {
   /** "provider::model" for an outside API; empty for the local model. */
   externalModel: string;
   /** ask: approve each action. auto: commands inside a sandbox run without asking. plan: look, don't change. */
-  permissionMode: 'ask' | 'auto' | 'plan';
+  permissionMode: 'ask' | 'edits' | 'auto' | 'plan';
 }
 
 export interface Attachment {

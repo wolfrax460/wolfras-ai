@@ -59,7 +59,7 @@ export function createShell(options: ShellOptions, files: Workspace) {
     }
     const mounted = await run('wsl.exe', [
       '-d', distro, '-u', 'root', '--exec', 'sh', '-c',
-      'mountpoint -q /workspace || mount -t drvfs "$1" /workspace -o uid=1000,gid=1000', 'sh', files.path('.'),
+      'umount -l /workspace 2>/dev/null; mount -t drvfs "$1" /workspace -o uid=1000,gid=1000', 'sh', files.path('.'),
     ]);
     if (mounted.code !== 0) throw new ToolError(`Could not mount the workspace: ${mounted.text.trim()}`);
   }

@@ -215,6 +215,23 @@ await step('runs shell commands with approval, helpers, and plan mode', async ()
   await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('ask');
 });
 
+await step('works in a folder the user picks', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'wai-project-'));
+  page.removeAllListeners('dialog');
+  page.once('dialog', (d) => void d.accept(project));
+  await page.getByRole('button', { name: 'Working folder' }).click();
+  await page.getByRole('button', { name: 'Working folder' }).filter({ hasText: 'wai-project-' }).waitFor();
+  await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('edits');
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('save a note');
+  await done();
+  assert.equal(readFileSync(join(project, 'note.txt'), 'utf8'), 'remember the wolf');
+  await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('ask');
+  page.on('dialog', (d) => void d.accept());
+  page.once('dialog', () => {});
+  rmSync(project, { recursive: true });
+});
+
 await step('an outside model can be picked and answers', async () => {
   writeFileSync(providersFile, JSON.stringify([{ name: 'acme', baseUrl: `${outside.url}/v1`, apiKey: 'sk-test', models: ['big-model'] }]));
   await page.reload();

@@ -6,13 +6,16 @@ const MAX_FILE = 2 * 1024 * 1024;
 
 export class ToolError extends Error {}
 
+const SKIPPED = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '__pycache__', '.venv', 'target']);
+
 export class Workspace {
-  constructor(private readonly dir: string) {}
+  constructor(private readonly dir: string | (() => string)) {}
 
   /** Refuses anything that would end up outside the folder, including through links. */
   path(name: string): string {
-    mkdirSync(this.dir, { recursive: true });
-    const root = realpathSync(this.dir);
+    const dir = typeof this.dir === 'string' ? this.dir : this.dir();
+    mkdirSync(dir, { recursive: true });
+    const root = realpathSync(dir);
     const target = resolve(root, name || '.');
     let probe = target;
     while (!existsSync(probe)) probe = dirname(probe);
@@ -48,7 +51,9 @@ export class Workspace {
   private *walk(folder: string): Generator<string> {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
       const full = join(folder, entry.name);
-      if (entry.isDirectory()) yield* this.walk(full);
+      if (entry.isDirectory()) {
+        if (!SKIPPED.has(entry.name)) yield* this.walk(full);
+      }
       else if (entry.isFile()) yield full;
     }
   }

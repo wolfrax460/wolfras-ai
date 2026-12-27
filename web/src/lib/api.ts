@@ -75,12 +75,15 @@ export interface AgentDefinition {
 }
 export const agentTools = (key: string) => json<{ tools: AgentDefinition[] }>('/api/agent/tools', key);
 export const agentCall = (key: string, name: string, args: unknown, approved: boolean, signal?: AbortSignal) =>
-  json<{ text?: string; needsApproval?: boolean; sandboxed?: boolean }>('/api/agent/call', key, {
+  json<{ text?: string; needsApproval?: boolean; sandboxed?: boolean; edit?: boolean }>('/api/agent/call', key, {
     method: 'POST',
     json: { name, arguments: args, approved },
     signal,
   });
 
+export const agentFolder = (key: string) => json<{ folder: string }>('/api/agent/folder', key);
+export const setAgentFolder = (key: string, folder: string) =>
+  json<{ folder: string }>('/api/agent/folder', key, { method: 'POST', json: { folder } });
 export const agentContext = (key: string) => json<{ text: string }>('/api/agent/context', key);
 
 export interface Answer {

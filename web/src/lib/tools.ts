@@ -73,14 +73,15 @@ export const BUILTINS: Tool[] = [
 ];
 
 /** The server's web, browser, file and code tools. Acting on the outside world asks first. */
-async function serverTools(key: string, autoInSandbox: boolean): Promise<Tool[]> {
+async function serverTools(key: string, mode: Settings['permissionMode']): Promise<Tool[]> {
   return (await agentTools(key)).tools.map((definition) => ({
     definition,
     run: async (args, signal) => {
       const { name } = definition.function;
       let out = await agentCall(key, name, args, false, signal);
       if (out.needsApproval) {
-        if (!(autoInSandbox && out.sandboxed) && !confirm(`Allow the AI to do this?\n\n${name}\n${JSON.stringify(args, null, 2).slice(0, 1500)}`)) {
+        const allowed = (mode === 'auto' && out.sandboxed) || (mode === 'edits' && out.edit);
+        if (!allowed && !confirm(`Allow the AI to do this?\n\n${name}\n${JSON.stringify(args, null, 2).slice(0, 1500)}`)) {
           return 'The user said no. Do not try this again unless they ask.';
         }
         out = await agentCall(key, name, args, true, signal);
@@ -112,7 +113,7 @@ export async function gatherTools(settings: Settings, agent = false): Promise<{ 
   const failed: string[] = [];
   if (agent && settings.agentTools) {
     try {
-      tools.push(...(await serverTools(settings.apiKey, settings.permissionMode === 'auto')), todoTool);
+      tools.push(...(await serverTools(settings.apiKey, settings.permissionMode)), todoTool);
     } catch {
       failed.push('agent tools');
     }
