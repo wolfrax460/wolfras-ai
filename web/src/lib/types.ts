@@ -1,0 +1,116 @@
+export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'max';
+
+export interface McpServer {
+  id: string;
+  name: string;
+  url: string;
+  token: string;
+  enabled: boolean;
+}
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark';
+  sendOnEnter: boolean;
+  showStats: boolean;
+  apiKey: string;
+  systemMessage: string;
+  conversationTabs: boolean;
+  pdfAsImage: boolean;
+  pdfDpi: number;
+  showWork: boolean;
+  disableAutoScroll: boolean;
+  titleMode: 'firstLine' | 'llm';
+  hfSearch: boolean;
+  modelNames: 'short' | 'detailed' | 'raw';
+  groupByFamily: boolean;
+  showCapabilities: boolean;
+  toolsEnabled: boolean;
+  mcpServers: McpServer[];
+  transcribe: boolean;
+  boostQuiet: boolean;
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  autoGain: boolean;
+  prefillCache: boolean;
+  customJson: string;
+  customCss: string;
+  thinking: ThinkingLevel;
+}
+
+export interface Attachment {
+  id: string;
+  kind: 'image' | 'text' | 'pdf' | 'audio';
+  name: string;
+  /** Text files and the text layer of PDFs. */
+  text?: string;
+  /** Data URLs: the image itself, or rendered PDF pages. */
+  images?: string[];
+  /** Base64 audio. */
+  data?: string;
+  format?: 'wav' | 'mp3';
+  duration?: number;
+  peaks?: number[];
+  transcript?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+export interface Timings {
+  prompt_n?: number;
+  cache_n?: number;
+  predicted_n?: number;
+  predicted_per_second?: number;
+}
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  parentId: string | null;
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  reasoning?: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+  toolName?: string;
+  attachments?: Attachment[];
+  timings?: Timings;
+  note?: string;
+  createdAt: number;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Last message of the branch being shown. */
+  leafId: string | null;
+}
+
+export interface Capabilities {
+  vision: boolean;
+  audio: boolean;
+  reasoning: boolean;
+  tools: boolean;
+  contextSize: number | null;
+}
+
+export interface ServerInfo {
+  admin: boolean;
+  maxTokens: number;
+  maxBodyBytes: number;
+  capabilities: Capabilities;
+}
+
+export interface ModelEntry {
+  id: string;
+  status: string;
+  vision: boolean;
+  audio: boolean;
+  progress: number | null;
+  active: boolean;
+}

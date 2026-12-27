@@ -1,0 +1,235 @@
+import { ArrowUp, Check, Mic, Plus, Square, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MAX_SECONDS, record, toWav, type Recording } from '../lib/audio';
+import { uid } from '../lib/db';
+import { readFile } from '../lib/files';
+import { modelName } from '../lib/models';
+import { THINKING } from '../lib/request';
+import type { Attachment, Capabilities, ModelEntry, Settings, ThinkingLevel } from '../lib/types';
+import { useDismiss } from './common';
+import { AttachmentView } from './Messages';
+
+interface Props {
+  settings: Settings;
+  caps: Capabilities | null;
+  ready: boolean;
+  generating: boolean;
+  /** Admins see the models on the server; everyone else only ever sees Wolfras AI. */
+  models: ModelEntry[];
+  onPickModel: (id: string) => void;
+  onThinking: (level: ThinkingLevel) => void;
+  onSend: (text: string, attachments: Attachment[]) => Promise<boolean>;
+  onStop: () => void;
+}
+
+function Meter({ recording, onDone, onCancel }: { recording: Recording; onDone: () => void; onCancel: () => void }) {
+  const [bars, setBars] = useState<number[]>(() => Array(48).fill(0));
+  const [seconds, setSeconds] = useState(0);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      setBars((b) => [...b.slice(1), recording.level()]);
+      const s = Math.floor((Date.now() - started) / 1000);
+      setSeconds(s);
+      if (s >= MAX_SECONDS) done.current();
+    }, 80);
+    return () => clearInterval(timer);
+  }, [recording]);
+  return (
+    <div className="recording">
+      <button className="round" aria-label="Cancel recording" onClick={onCancel}><X size={18} /></button>
+      <div className="bars live" aria-hidden>
+        {bars.map((v, i) => <i key={i} style={{ height: `${Math.max(6, v * 100)}%` }} />)}
+      </div>
+      <span>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+      <button className="round send" aria-label="Finish recording" onClick={onDone}><Check size={18} /></button>
+    </div>
+  );
+}
+
+export function Composer(props: Props) {
+  const { settings, caps } = props;
+  const [text, setText] = useState('');
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [problem, setProblem] = useState('');
+  const [reading, setReading] = useState(false);
+  const [recording, setRecording] = useState<Recording | null>(null);
+  const [menu, setMenu] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  useDismiss(menu, () => setMenu(false));
+
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text, recording]);
+
+  const add = async (list: File[]) => {
+    setProblem('');
+    setReading(true);
+    for (const file of list) {
+      try {
+        const attachment = await readFile(file, settings, caps);
+        setFiles((f) => [...f, attachment]);
+      } catch (e) {
+        setProblem((e as Error).message);
+      }
+    }
+    setReading(false);
+  };
+
+  const canSend = props.ready && !props.generating && !reading && (!!text.trim() || files.length > 0);
+
+  const submit = async (value = text, attached = files) => {
+    if (sending.current) return;
+    sending.current = true;
+    if (await props.onSend(value.trim(), attached)) {
+      setText('');
+      setFiles([]);
+    } else setFiles(attached);
+    sending.current = false;
+  };
+
+  const startRecording = async () => {
+    setProblem('');
+    try {
+      setRecording(await record(settings));
+    } catch (e) {
+      setProblem((e as Error).name === 'NotAllowedError' ? 'Microphone permission was denied' : (e as Error).message);
+    }
+  };
+
+  const finishRecording = async () => {
+    const current = recording;
+    if (!current) return;
+    setRecording(null);
+    setReading(true);
+    try {
+      const wav = await toWav(await current.stop(), settings.boostQuiet);
+      setFiles((f) => [...f, { id: uid(), kind: 'audio', name: 'Voice message', format: 'wav', ...wav }]);
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+    setReading(false);
+  };
+
+  const level = THINKING.find((t) => t.id === settings.thinking)!;
+
+  return (
+    <div
+      className="composer"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        void add([...e.dataTransfer.files]);
+      }}
+    >
+      {problem && <div className="note" role="alert">{problem}</div>}
+      {(files.length > 0 || reading) && (
+        <div className="attachments">
+          {files.map((a) => (
+            <div key={a.id} className="attachment">
+              <AttachmentView a={a} />
+              <button aria-label={`Remove ${a.name}`} onClick={() => setFiles((f) => f.filter((x) => x.id !== a.id))}><X size={12} /></button>
+            </div>
+          ))}
+          {reading && <span className="help">Reading...</span>}
+        </div>
+      )}
+      <div className="input-bar">
+        {recording ? (
+          <Meter
+            recording={recording}
+            onDone={() => void finishRecording()}
+            onCancel={() => {
+              recording.cancel();
+              setRecording(null);
+            }}
+          />
+        ) : (
+          <>
+            <input
+              ref={picker} type="file" multiple hidden data-testid="file-input"
+              accept={`${caps?.vision ? 'image/*,' : ''}${caps?.audio ? 'audio/*,' : ''}application/pdf,text/*,.md,.json,.jsonl,.csv,.ts,.tsx,.js,.py,.java,.c,.cpp,.h,.rs,.go,.php,.sh,.sql,.yaml,.yml,.toml,.xml,.log`}
+              onChange={(e) => {
+                void add([...(e.target.files ?? [])]);
+                e.target.value = '';
+              }}
+            />
+            <button className="round" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()}><Plus size={20} /></button>
+            <textarea
+              ref={area} rows={1} value={text} placeholder="Type a message..." aria-label="Message"
+              onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => {
+                if (e.clipboardData.files.length) {
+                  e.preventDefault();
+                  void add([...e.clipboardData.files]);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                const modifier = e.ctrlKey || e.metaKey;
+                if (settings.sendOnEnter ? !e.shiftKey : modifier) {
+                  e.preventDefault();
+                  if (canSend) void submit();
+                }
+              }}
+            />
+            {props.models.length > 0 && (
+              <select
+                className="model-picker" aria-label="Model"
+                value={props.models.find((m) => m.active)?.id ?? ''}
+                onChange={(e) => props.onPickModel(e.target.value)}
+              >
+                {props.models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {modelName(m.id, settings.modelNames)}
+                    {settings.showCapabilities ? `${m.vision ? ' 👁' : ''}${m.audio ? ' 🎤' : ''}${m.active && caps?.reasoning ? ' 🧠' : ''}${m.active && caps?.tools ? ' 🔧' : ''}` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="popover-anchor">
+              <button
+                className="thinking" aria-haspopup="menu" aria-expanded={menu} disabled={!caps?.reasoning}
+                title={caps?.reasoning ? 'Thinking level' : 'This model does not support thinking'}
+                onClick={() => setMenu(!menu)}
+              >
+                {level.label}
+              </button>
+              {menu && (
+                <div className="menu up" role="menu">
+                  {THINKING.map((t) => (
+                    <button key={t.id} role="menuitemradio" aria-checked={t.id === level.id} onClick={() => { props.onThinking(t.id); setMenu(false); }}>
+                      <span>{t.label}<small>{t.hint}</small></span>
+                      {t.id === level.id && <Check size={14} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              className="round" aria-label="Record voice message" disabled={!caps?.audio || !props.ready}
+              title={caps?.audio ? 'Record voice message' : 'This model has no audio input'}
+              onClick={() => void startRecording()}
+            >
+              <Mic size={18} />
+            </button>
+            {props.generating ? (
+              <button className="round send active" aria-label="Stop" onClick={props.onStop}><Square size={14} fill="currentColor" /></button>
+            ) : (
+              <button className={`round send ${canSend ? 'active' : ''}`} aria-label="Send" disabled={!canSend} onClick={() => void submit()}>
+                <ArrowUp size={18} />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

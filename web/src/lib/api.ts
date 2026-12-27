@@ -1,0 +1,131 @@
+import type { ModelEntry, ServerInfo, Timings, ToolCall } from './types';
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function send(path: string, apiKey: string, init: RequestInit & { json?: unknown } = {}): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (apiKey) headers.authorization = `Bearer ${apiKey.trim()}`;
+  if (init.json !== undefined) headers['content-type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers, body: init.json === undefined ? undefined : JSON.stringify(init.json) });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw error;
+    throw new ApiError('Server is not running or unreachable', 0);
+  }
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new ApiError(data?.error?.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return res;
+}
+
+const json = async <T>(path: string, key: string, init?: RequestInit & { json?: unknown }) =>
+  (await (await send(path, key, init)).json()) as T;
+
+export async function health(): Promise<boolean> {
+  try {
+    return (await json<{ upstream: boolean }>('/api/health', '')).upstream;
+  } catch {
+    return false;
+  }
+}
+
+export const serverInfo = (key: string) => json<ServerInfo>('/api/info', key);
+export const listModels = (key: string) => json<{ router: boolean; models: ModelEntry[] }>('/api/models', key);
+export const modelAction = (key: string, action: 'load' | 'unload' | 'download', model: string) =>
+  json(`/api/models/${action}`, key, { method: 'POST', json: { model } });
+export const deleteModel = (key: string, model: string) =>
+  json(`/api/models?model=${encodeURIComponent(model)}`, key, { method: 'DELETE' });
+export const searchHf = (key: string, q: string) =>
+  json<{ results: { id: string; downloads: number }[] }>(`/api/hf/search?q=${encodeURIComponent(q)}`, key);
+
+export interface RemoteTool {
+  name: string;
+  description: string;
+  inputSchema: object;
+}
+export const mcpTools = (key: string, server: { url: string; token: string }) =>
+  json<{ tools: RemoteTool[] }>('/api/mcp/tools', key, { method: 'POST', json: { url: server.url, token: server.token } });
+export const mcpCall = (key: string, server: { url: string; token: string }, name: string, args: unknown, signal?: AbortSignal) =>
+  json<{ text: string; isError: boolean }>('/api/mcp/call', key, {
+    method: 'POST',
+    json: { url: server.url, token: server.token, name, arguments: args },
+    signal,
+  });
+
+export async function complete(key: string, body: object, signal?: AbortSignal): Promise<string> {
+  const data = await json<{ choices?: { message?: { content?: string } }[] }>('/v1/chat/completions', key, {
+    method: 'POST',
+    json: { ...body, stream: false },
+    signal,
+  });
+  return data.choices?.[0]?.message?.content ?? '';
+}
+
+export interface Draft {
+  content: string;
+  reasoning: string;
+  toolCalls: ToolCall[];
+  timings?: Timings;
+  finish: string | null;
+}
+
+interface Chunk {
+  error?: { message: string };
+  timings?: Timings;
+  choices?: {
+    finish_reason?: string | null;
+    delta?: {
+      content?: string | null;
+      reasoning_content?: string | null;
+      tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
+    };
+  }[];
+}
+
+export function applyChunk(draft: Draft, chunk: Chunk): void {
+  if (chunk.error) throw new ApiError(chunk.error.message, 502);
+  if (chunk.timings) draft.timings = chunk.timings;
+  const choice = chunk.choices?.[0];
+  if (!choice) return;
+  draft.content += choice.delta?.content ?? '';
+  draft.reasoning += choice.delta?.reasoning_content ?? '';
+  for (const t of choice.delta?.tool_calls ?? []) {
+    const call = (draft.toolCalls[t.index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+    if (t.id) call.id = t.id;
+    call.function.name += t.function?.name ?? '';
+    call.function.arguments += t.function?.arguments ?? '';
+  }
+  if (choice.finish_reason) draft.finish = choice.finish_reason;
+}
+
+export async function streamChat(key: string, body: object, signal: AbortSignal, draft: Draft, onUpdate: () => void): Promise<void> {
+  const res = await send('/v1/chat/completions', key, {
+    method: 'POST',
+    json: { ...body, stream: true, timings_per_token: true },
+    signal,
+  });
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (payload === '[DONE]') return;
+      applyChunk(draft, JSON.parse(payload) as Chunk);
+      onUpdate();
+    }
+  }
+  // Ending without [DONE] means the connection was cut.
+  if (!draft.finish) throw new ApiError('The connection to the server was lost', 0);
+}

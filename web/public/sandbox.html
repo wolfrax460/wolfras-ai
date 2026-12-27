@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:" />
+<script>
+  // Runs model-written JavaScript in a worker, inside an iframe with an opaque origin and no network.
+  const source = `
+    const out = [];
+    const show = (v) => { try { return typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); } catch { return String(v); } };
+    for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => { if (out.length < 200) out.push(a.map(show).join(' ')); };
+    onmessage = async (e) => {
+      try {
+        let value = (0, eval)(e.data);
+        if (value && typeof value.then === 'function') value = await value;
+        if (value !== undefined) out.push('=> ' + show(value));
+      } catch (error) { out.push(String(error)); }
+      postMessage(out.join('\\n').slice(0, 20000) || '(no output)');
+    };`;
+
+  addEventListener('message', (event) => {
+    if (event.source !== parent || typeof event.data?.code !== 'string') return;
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+    const done = (result) => {
+      clearTimeout(timer);
+      worker.terminate();
+      parent.postMessage({ result }, '*');
+    };
+    const timer = setTimeout(() => done('Error: stopped after 5 seconds'), 5000);
+    worker.onmessage = (e) => done(e.data);
+    worker.onerror = (e) => done('Error: ' + e.message);
+    worker.postMessage(event.data.code);
+  });
+  parent.postMessage({ ready: true }, '*');
+</script>
