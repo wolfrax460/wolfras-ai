@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Wolfras AI: a faceted wolf head -->
-  <path fill="#5aa7ff" d="M6 3 23 17 32 14v47l-9-9-15-11 4-8-6-6 5-5z"/>
-  <path fill="#2f6fd6" d="M58 3 41 17 32 14v47l9-9 15-11-4-8 6-6-5-5z"/>
-  <path fill="#1b3f80" d="m10 9 11 10-9 6zm44 0L43 19l9 6z"/>
-  <path fill="#eaf4ff" d="m32 36 7 9-2 9-5 7-5-7-2-9z"/>
-  <path fill="#eaf4ff" d="m16 30 11 4-3 4-6-3zm32 0-11 4 3 4 6-3z"/>
-  <path fill="#0d1b33" d="M27 50h10l-5 6z"/>
-</svg>
