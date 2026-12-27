@@ -5,6 +5,13 @@ cd /d "%~dp0"
 set "QUIET=%~1"
 where node >nul 2>nul || (echo Install Node.js 22 or newer first: https://nodejs.org & pause & exit /b 1)
 call npm run setup || goto failed
+rem A disk or antivirus hiccup can leave files unpacked halfway. Reinstall once if so.
+if not exist server\node_modules\.bin\tsc.cmd (
+  echo Some files did not unpack. Installing the server again...
+  if exist server\node_modules rmdir /s /q server\node_modules
+  call npm ci --prefix server || goto failed
+)
+if not exist server\node_modules\.bin\tsc.cmd (echo The server install is still incomplete. & goto failed)
 call npm run build || goto failed
 if not exist runtime mkdir runtime
 for /f "delims=" %%N in ('node -p "process.execPath"') do copy /y "%%N" runtime\node.exe >nul
