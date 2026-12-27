@@ -1,7 +1,7 @@
 /** Turns an untrusted chat request into the one llama-server receives, and cleans what comes back. */
 
 export const PUBLIC_MODEL = 'wolfras-ai';
-export const CORE_PROMPT = 'You are Wolfras AI. Introduce yourself as Wolfras AI. Say when you are unsure.';
+export const CORE_PROMPT = 'You are Wolfras AI. Introduce yourself as Wolfras AI.';
 
 export class BadRequest extends Error {}
 

@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 
-export const Logo = () => <img src="/logo.svg" alt="Wolfras AI" width={24} height={24} />;
+export const Logo = () => <img src="/logo.svg" alt="Wolfras AI" width={28} height={28} />;
 
 export function Toggle(props: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
