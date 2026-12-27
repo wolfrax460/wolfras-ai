@@ -75,11 +75,26 @@ export interface AgentDefinition {
 }
 export const agentTools = (key: string) => json<{ tools: AgentDefinition[] }>('/api/agent/tools', key);
 export const agentCall = (key: string, name: string, args: unknown, approved: boolean, signal?: AbortSignal) =>
-  json<{ text?: string; needsApproval?: boolean }>('/api/agent/call', key, {
+  json<{ text?: string; needsApproval?: boolean; sandboxed?: boolean }>('/api/agent/call', key, {
     method: 'POST',
     json: { name, arguments: args, approved },
     signal,
   });
+
+export const agentContext = (key: string) => json<{ text: string }>('/api/agent/context', key);
+
+export interface Answer {
+  content?: string;
+  tool_calls?: ToolCall[];
+}
+export async function completeMessage(key: string, body: object, signal?: AbortSignal): Promise<Answer> {
+  const data = await json<{ choices?: { message?: Answer }[] }>('/v1/chat/completions', key, {
+    method: 'POST',
+    json: { ...body, stream: false },
+    signal,
+  });
+  return data.choices?.[0]?.message ?? {};
+}
 
 export async function complete(key: string, body: object, signal?: AbortSignal): Promise<string> {
   const data = await json<{ choices?: { message?: { content?: string } }[] }>('/v1/chat/completions', key, {

@@ -345,6 +345,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
 
   // ---- Agent tools: they act from this computer, so admin only ----
   if (config.agentEnabled) {
+    app.get('/api/agent/context', { onRequest: adminOnly }, async () => ({ text: agent.context() }));
     app.get('/api/agent/tools', { onRequest: adminOnly }, async () => ({ tools: agent.definitions() }));
     app.post<{ Body: { name?: unknown; arguments?: unknown; approved?: unknown } }>(
       '/api/agent/call',
@@ -353,7 +354,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         const { name, arguments: args, approved } = req.body ?? {};
         const input = typeof args === 'object' && args ? (args as Record<string, unknown>) : {};
         if (typeof name !== 'string') throw new BadRequest('"name" is required');
-        if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true };
+        if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true, sandboxed: agent.isSandboxed(name, input) };
         try {
           return { text: await agent.call(name, input, approved === true) };
         } catch (error) {

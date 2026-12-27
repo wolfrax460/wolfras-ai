@@ -136,6 +136,7 @@ export function App({ initial }: { initial: Settings }) {
       settings={settings}
       caps={caps}
       externalModels={info?.externalModels ?? []}
+      onMode={info?.agent && settings.agentTools && settings.toolsEnabled ? (permissionMode) => update({ permissionMode }) : undefined}
       ready={status === 'ok'}
       generating={chat.generating}
       models={info?.admin ? models : []}

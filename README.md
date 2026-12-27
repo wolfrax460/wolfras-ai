@@ -20,9 +20,29 @@ For 12 GB of RAM use Qwen3.5-9B Q4_K_M (about 5.7 GB) or a 4B model.
 
 ## Agent tools (admin key)
 
-Web search, page reading, HTTP requests, a separate browser with an empty profile, files in `data/workspace`, and JavaScript in a QuickJS sandbox. Clicking, typing and sending data ask you first. The tools cannot reach this computer or your local network. There are no shell commands.
+Web search, page reading, HTTP requests, a separate browser with an empty profile, files in `data/workspace`, and JavaScript in a QuickJS sandbox. Clicking, typing and sending data ask you first. The tools cannot reach this computer or your local network. See Sandboxes for shell commands.
 
 Web pages can contain text that tries to steer the model, so read each approval before you accept it.
+
+## Sandboxes and shell commands
+
+| How you start | Shell the AI gets | What it can reach |
+| --- | --- | --- |
+| `start-wolfras.bat` after `setup-linux-sandbox.bat` | Linux (bash, Python, Node, git) | The workspace folder and the network |
+| `start-in-windows-sandbox.bat` | PowerShell | The sandbox, this folder and the internet |
+
+Only one applies at a time: WSL does not run inside Windows Sandbox. The Linux sandbox needs WSL2 on the PC and an NTFS flash disk. It can reach your local network, and WSL is not as strong a wall as a separate machine.
+
+The mode menu by the message box: **Ask first** approves every command. **Auto in sandbox** runs sandboxed commands without asking; only use it when the workspace holds nothing private. **Plan only** reads and plans but changes nothing.
+
+## Agent features
+
+- `data/workspace/WOLFRAS.md`: notes the AI reads in every chat (like CLAUDE.md). It can add to it with your approval.
+- `data/workspace/skills/<name>/SKILL.md`: instructions it reads for matching tasks.
+- A task list, background commands, and helper agents with their own context.
+- MCP servers, under Settings → MCP.
+
+`download-model.bat` gets Qwen3.5-9B Q4_K_M into `models/`.
 
 ## External APIs (admin key)
 

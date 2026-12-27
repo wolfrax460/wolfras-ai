@@ -1,5 +1,5 @@
 /** Tools the model can call: three that run in the browser, plus the user's MCP servers. */
-import { agentCall, agentTools, mcpCall, mcpTools } from './api';
+import { agentCall, agentTools, mcpCall, mcpTools, type Answer } from './api';
 import { allMessages, listConversations } from './db';
 import type { Settings } from './types';
 
@@ -73,14 +73,14 @@ export const BUILTINS: Tool[] = [
 ];
 
 /** The server's web, browser, file and code tools. Acting on the outside world asks first. */
-async function serverTools(key: string): Promise<Tool[]> {
+async function serverTools(key: string, autoInSandbox: boolean): Promise<Tool[]> {
   return (await agentTools(key)).tools.map((definition) => ({
     definition,
     run: async (args, signal) => {
       const { name } = definition.function;
       let out = await agentCall(key, name, args, false, signal);
       if (out.needsApproval) {
-        if (!confirm(`Allow the AI to do this?\n\n${name}\n${JSON.stringify(args, null, 2).slice(0, 1500)}`)) {
+        if (!(autoInSandbox && out.sandboxed) && !confirm(`Allow the AI to do this?\n\n${name}\n${JSON.stringify(args, null, 2).slice(0, 1500)}`)) {
           return 'The user said no. Do not try this again unless they ask.';
         }
         out = await agentCall(key, name, args, true, signal);
@@ -90,12 +90,29 @@ async function serverTools(key: string): Promise<Tool[]> {
   }));
 }
 
+const todoTool = define(
+  'todo_write',
+  'Replace your task list for this piece of work. Call it again as steps finish.',
+  { todos: { type: 'array', items: { type: 'object', properties: { task: { type: 'string' }, done: { type: 'boolean' } }, required: ['task', 'done'] } } },
+  ['todos'],
+  async (args) => {
+    const todos = Array.isArray(args.todos) ? (args.todos as { task?: unknown; done?: unknown }[]) : [];
+    return todos.map((t) => `${t.done ? '[x]' : '[ ]'} ${String(t.task)}`).join('\n') || 'Empty list';
+  },
+);
+
+/** What plan mode may use: nothing that changes anything. */
+export const READ_ONLY = new Set([
+  'current_time', 'search_chats', 'web_search', 'fetch_page', 'browser_open', 'browser_read',
+  'list_files', 'search_files', 'read_file', 'command_output', 'todo_write',
+]);
+
 export async function gatherTools(settings: Settings, agent = false): Promise<{ tools: Tool[]; failed: string[] }> {
   const tools = [...BUILTINS];
   const failed: string[] = [];
   if (agent && settings.agentTools) {
     try {
-      tools.push(...(await serverTools(settings.apiKey)));
+      tools.push(...(await serverTools(settings.apiKey, settings.permissionMode === 'auto')), todoTool);
     } catch {
       failed.push('agent tools');
     }
@@ -124,5 +141,36 @@ export async function gatherTools(settings: Settings, agent = false): Promise<{ 
         }
       }),
   );
-  return { tools, failed };
+  const allowed = agent && settings.permissionMode === 'plan' ? tools.filter((t) => READ_ONLY.has(t.definition.function.name)) : tools;
+  return { tools: allowed, failed };
+}
+
+/** A helper with its own empty context: it does one job and returns only the result. */
+export function taskTool(ask: (messages: object[], tools: object[], signal: AbortSignal) => Promise<Answer>, tools: Tool[]): Tool {
+  return define(
+    'task',
+    'Give a self-contained job to a helper agent with a fresh context, to keep this chat small. Describe everything it needs.',
+    { description: { type: 'string' } },
+    ['description'],
+    async (args, signal) => {
+      const messages: object[] = [{ role: 'user', content: String(args.description ?? '') }];
+      for (let round = 0; round < 10; round++) {
+        const answer = await ask(messages, tools.map((t) => t.definition), signal);
+        if (!answer.tool_calls?.length) return answer.content || '(the helper returned nothing)';
+        messages.push({ role: 'assistant', content: answer.content ?? '', tool_calls: answer.tool_calls });
+        for (const call of answer.tool_calls) {
+          let content: string;
+          try {
+            const tool = tools.find((t) => t.definition.function.name === call.function.name);
+            if (!tool) throw new Error('Unknown tool');
+            content = await tool.run(JSON.parse(call.function.arguments || '{}'), signal);
+          } catch (error) {
+            content = `Error: ${(error as Error).message}`;
+          }
+          messages.push({ role: 'tool', tool_call_id: call.id, content });
+        }
+      }
+      return 'The helper stopped after too many steps.';
+    },
+  );
 }

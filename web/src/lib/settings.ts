@@ -29,10 +29,12 @@ export const DEFAULTS: Settings = {
   thinking: 'max',
   agentTools: true,
   externalModel: '',
+  permissionMode: 'ask',
 };
 
 const CHOICES: Partial<Record<keyof Settings, string[]>> = {
   theme: ['system', 'light', 'dark'],
+  permissionMode: ['ask', 'auto', 'plan'],
   titleMode: ['firstLine', 'llm'],
   modelNames: ['short', 'detailed', 'raw'],
   thinking: ['off', 'low', 'medium', 'high', 'max'],

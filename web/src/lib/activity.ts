@@ -23,6 +23,12 @@ const TOOLS: Record<string, { now: string; done: string }> = {
   write_file: { now: 'Writing a file', done: 'wrote a file' },
   edit_file: { now: 'Editing a file', done: 'edited a file' },
   run_code: { now: 'Running code', done: 'ran code' },
+  run_command: { now: 'Running a command', done: 'ran commands' },
+  command_output: { now: 'Checking a command', done: 'checked a command' },
+  stop_command: { now: 'Stopping a command', done: 'stopped a command' },
+  remember: { now: 'Saving a note', done: 'saved a note' },
+  todo_write: { now: 'Updating the task list', done: 'updated tasks' },
+  task: { now: 'Working with a helper', done: 'used a helper' },
   search_chats: { now: 'Searching your chats', done: 'searched your chats' },
 };
 

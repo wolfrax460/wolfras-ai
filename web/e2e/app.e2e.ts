@@ -24,7 +24,7 @@ const user = keys.create('user').key;
 
 const fake = await startFake({ router: true, vision: true, audio: true, delayMs: 5 });
 const chrome = process.env.CHROME_PATH || '/usr/bin/google-chrome';
-const config = loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, RATE_LIMIT_PER_MINUTE: '10000', BROWSER_HEADLESS: 'true', BROWSER_PATH: chrome });
+const config = loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, RATE_LIMIT_PER_MINUTE: '10000', BROWSER_HEADLESS: 'true', BROWSER_PATH: chrome, ALLOW_HOST_SHELL: 'true' });
 
 // A page for the agent's browser, and a second fake standing in for an outside API.
 const site = createServer((_req, res) => {
@@ -193,6 +193,26 @@ await step('agent writes files, browses, and asks before clicking', async () => 
   assert.match((await asked).message(), /browser_click/);
   await done();
   assert.match(lastChat().messages.at(-1).content, /The wolf howled/);
+});
+
+await step('runs shell commands with approval, helpers, and plan mode', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const asked = page.waitForEvent('dialog');
+  await ask('run the shell');
+  assert.match((await asked).message(), /run_command/);
+  await done();
+  assert.match(lastChat().messages.at(-1).content, /shell-works-42/);
+  await reply().getByRole('button', { name: /ran commands/ }).waitFor();
+  await ask('ask a helper');
+  await done();
+  assert.equal(lastChat().messages.at(-1).content, 'Helper finished the job');
+  await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('plan');
+  await ask('hello planner');
+  await done();
+  const names = lastChat().tools.map((t: { function: { name: string } }) => t.function.name);
+  assert.ok(names.includes('read_file') && !names.includes('write_file') && !names.includes('run_command'));
+  assert.match(lastChat().messages[0].content, /Plan mode/);
+  await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('ask');
 });
 
 await step('an outside model can be picked and answers', async () => {

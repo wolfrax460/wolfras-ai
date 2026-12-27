@@ -1,9 +1,9 @@
 /** Conversation state and reply generation, including the tool-call loop. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, complete, streamChat, type Draft } from './api';
+import { agentContext, ApiError, complete, completeMessage, streamChat, type Draft } from './api';
 import * as db from './db';
 import { requestBody, titleFrom, toApiMessages } from './request';
-import { gatherTools, type Tool } from './tools';
+import { gatherTools, taskTool, type Tool } from './tools';
 import { leafUnder, pathTo } from './tree';
 import type { Attachment, Capabilities, Conversation, Message, Settings } from './types';
 
@@ -97,6 +97,19 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
           if (gathered.failed.length) notice = `Could not reach MCP server: ${gathered.failed.join(', ')}`;
         }
 
+        let working = settings;
+        if (agent && settings.agentTools && tools.length) {
+          const context = await agentContext(settings.apiKey).then((r) => r.text, () => '');
+          const plan = settings.permissionMode === 'plan' ? 'Plan mode: investigate, then propose a plan. Change nothing until the user switches plan mode off.' : '';
+          working = { ...settings, systemMessage: [context, plan, settings.systemMessage].filter(Boolean).join('\n\n') };
+          const ask = (messages: object[], definitions: object[], stop: AbortSignal) =>
+            completeMessage(settings.apiKey, requestBody(
+              [{ role: 'system', content: working.systemMessage }, ...(messages as Record<string, unknown>[])],
+              working, caps, { tools: definitions },
+            ), stop);
+          tools = [...tools, taskTool(ask, tools)];
+        }
+
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
           const reply = blank('assistant');
           if (round === 0 && notice) reply.note = notice;
@@ -112,8 +125,8 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
             reply.timings = draft.timings;
           };
           const body = requestBody(
-            toApiMessages([...path, ...produced.slice(0, -1)], settings, caps),
-            settings,
+            toApiMessages([...path, ...produced.slice(0, -1)], working, caps),
+            working,
             caps,
             tools.length ? { tools: tools.map((t) => t.definition) } : {},
           );

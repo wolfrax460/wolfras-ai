@@ -17,6 +17,8 @@ interface Props {
   /** Admins see the models on the server; everyone else only ever sees Wolfras AI. */
   models: ModelEntry[];
   externalModels: string[];
+  /** Set when the agent tools are available. */
+  onMode?: (mode: Settings['permissionMode']) => void;
   onPickModel: (id: string) => void;
   onThinking: (level: ThinkingLevel) => void;
   onSend: (text: string, attachments: Attachment[]) => Promise<boolean>;
@@ -181,6 +183,17 @@ export function Composer(props: Props) {
                 }
               }}
             />
+            {props.onMode && (
+              <select
+                className="model-picker" aria-label="Permission mode" title="What the AI may do without asking"
+                value={settings.permissionMode}
+                onChange={(e) => props.onMode!(e.target.value as Settings['permissionMode'])}
+              >
+                <option value="ask">Ask first</option>
+                <option value="auto">Auto in sandbox</option>
+                <option value="plan">Plan only</option>
+              </select>
+            )}
             {(props.models.length > 0 || props.externalModels.length > 0) && (
               <select
                 className="model-picker" aria-label="Model"

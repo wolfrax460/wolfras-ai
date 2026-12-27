@@ -12,3 +12,4 @@ playwright-report/
 runtime/
 models/
 *.tsbuildinfo
+wsl/

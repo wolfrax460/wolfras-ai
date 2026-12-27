@@ -82,9 +82,9 @@ describe('agent routes', () => {
   });
   it('need approval before acting on the outside world', async () => {
     const post = { name: 'http_request', arguments: { method: 'POST', url: 'http://127.0.0.1/' } };
-    expect((await call(admin, post)).json()).toEqual({ needsApproval: true });
+    expect((await call(admin, post)).json()).toMatchObject({ needsApproval: true });
     expect((await call(admin, { ...post, approved: true })).json().text).toMatch(/^Error: .*public/);
-    expect((await call(admin, { name: 'browser_click', arguments: { ref: 1 } })).json()).toEqual({ needsApproval: true });
+    expect((await call(admin, { name: 'browser_click', arguments: { ref: 1 } })).json()).toMatchObject({ needsApproval: true });
   });
 });
 

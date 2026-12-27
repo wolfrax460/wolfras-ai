@@ -24,6 +24,9 @@ export interface Config {
   browserPath: string;
   tavilyKey: string;
   braveKey: string;
+  rootDir: string;
+  allowHostShell: boolean;
+  commandTimeoutSeconds: number;
 }
 
 function int(value: string | undefined, fallback: number, min = 1): number {
@@ -58,5 +61,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     browserPath: env.BROWSER_PATH || '',
     tavilyKey: env.TAVILY_API_KEY || '',
     braveKey: env.BRAVE_API_KEY || '',
+    rootDir: root,
+    allowHostShell: env.ALLOW_HOST_SHELL === 'true',
+    commandTimeoutSeconds: int(env.COMMAND_TIMEOUT_SECONDS, 120),
   };
 }

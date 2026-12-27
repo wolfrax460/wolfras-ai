@@ -69,7 +69,11 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
         ? ['run_javascript', { code: 'console.log(typeof fetch, location.origin); 6 * 7' }]
         : text.includes('what time')
           ? ['current_time', {}]
-          : text.includes('save a note')
+          : text.includes('run the shell')
+            ? ['run_command', { command: 'echo shell-works-$((40+2))' }]
+            : text.includes('ask a helper')
+              ? ['task', { description: 'what time is it' }]
+              : text.includes('save a note')
             ? ['write_file', { path: 'note.txt', content: 'remember the wolf' }]
             : browse
               ? ['browser_open', { url: browse }]
@@ -84,7 +88,7 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
           : `Hello from **Wolfras AI**.\n\n\`\`\`ts\nconst answer: number = 42;\n\`\`\`\n\n<img src=x onerror=alert(1)>\n\nYou said: ${text}`;
 
       if (!body.stream) {
-        return json({ ...base, choices: [{ index: 0, message: { role: 'assistant', content: 'A short title' }, finish_reason: 'stop' }], timings });
+        return json({ ...base, choices: [{ index: 0, message: { role: 'assistant', content: body.tools ? 'Helper finished the job' : 'A short title' }, finish_reason: 'stop' }], timings });
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const send = (delta: object, finish: string | null = null, extra: object = {}) =>
