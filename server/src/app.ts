@@ -331,6 +331,26 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     }),
   );
 
+  // ---- Other engine endpoints. Text generation stays on /v1/chat/completions, which adds the core prompt ----
+  for (const path of ['/v1/embeddings', '/v1/rerank', '/tokenize', '/detokenize']) {
+    app.post(path, { onRequest: adminOnly }, async (req, reply) => {
+      if (typeof req.body !== 'object' || !req.body) throw new BadRequest('Body must be a JSON object');
+      try {
+        const model = await llama.activeModel();
+        const res = await llama.fetch(path, {
+          method: 'POST',
+          body: JSON.stringify({ ...req.body, ...(model ? { model } : {}) }),
+          signal: AbortSignal.timeout(config.requestTimeoutMs),
+        });
+        const data = (await res.json()) as Record<string, unknown>;
+        if (!res.ok) return fail(reply, 502, 'The model cannot do this. Embeddings and reranking need a model made for them.');
+        return 'model' in data ? { ...data, model: PUBLIC_MODEL } : data;
+      } catch {
+        return fail(reply, 503, 'Server is not running or unreachable');
+      }
+    });
+  }
+
   // ---- Outside providers: admin only; keys are never sent back ----
   const summary = () => ({ providers: providers.list().map((p) => ({ name: p.name, baseUrl: p.baseUrl, models: p.models })) });
   app.get('/api/providers', { onRequest: adminOnly }, async () => summary());

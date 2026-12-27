@@ -48,10 +48,13 @@ export class ProviderStore {
   async add(input: unknown, fetcher: typeof fetch = fetch): Promise<Provider> {
     const { name, baseUrl, apiKey, models } = (input ?? {}) as Record<string, unknown>;
     if (typeof name !== 'string' || !/^[\w.-]{1,30}$/.test(name)) throw new BadRequest('Name: letters, numbers, dot or dash');
-    if (typeof baseUrl !== 'string' || !URL.canParse(baseUrl) || new URL(baseUrl).protocol !== 'https:') {
-      throw new BadRequest('The base URL must start with https://');
+    const url = typeof baseUrl === 'string' && URL.canParse(baseUrl) ? new URL(baseUrl) : null;
+    // Plain http is safe only when the key never leaves this computer.
+    const local = !!url && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if (typeof baseUrl !== 'string' || !url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
+      throw new BadRequest('The base URL must start with https:// (http:// only for localhost)');
     }
-    if (typeof apiKey !== 'string' || !apiKey.trim()) throw new BadRequest('An API key is required');
+    if (typeof apiKey !== 'string' || (!local && !apiKey.trim())) throw new BadRequest('An API key is required');
     const base = baseUrl.replace(/\/+$/, '');
     let ids = Array.isArray(models) ? models.filter((m): m is string => typeof m === 'string' && !!m.trim()).map((m) => m.trim()) : [];
     if (!ids.length) {

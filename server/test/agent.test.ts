@@ -108,6 +108,11 @@ describe('external providers', () => {
     });
     expect(res.statusCode).toBe(403);
   });
+  it('allows plain http without a key only on this computer', async () => {
+    const store = new ProviderStore(mkdtempSync(join(tmpdir(), 'wai-p-')));
+    await expect(store.add({ name: 'o', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', models: ['m'] })).resolves.toBeTruthy();
+    await expect(store.add({ name: 'o', baseUrl: 'http://127.0.0.1.evil.com/v1', apiKey: 'k', models: ['m'] })).rejects.toThrow(/https/);
+  });
   it('requires https', async () => {
     await expect(new ProviderStore(dir).add({ name: 'x', baseUrl: 'http://a.b', apiKey: 'k', models: ['m'] })).rejects.toThrow(/https/);
   });

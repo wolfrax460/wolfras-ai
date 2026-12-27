@@ -9,6 +9,8 @@ const PRESETS: [string, string][] = [
   ['openrouter', 'https://openrouter.ai/api/v1'],
   ['groq', 'https://api.groq.com/openai/v1'],
   ['deepseek', 'https://api.deepseek.com/v1'],
+  ['ollama', 'http://127.0.0.1:11434/v1'],
+  ['lmstudio', 'http://127.0.0.1:1234/v1'],
 ];
 
 const EMPTY = { name: '', baseUrl: '', apiKey: '', models: '' };
@@ -38,7 +40,7 @@ export function Providers({ settings: s, onModelsChanged }: SettingsProps) {
     <>
       <h3>External APIs</h3>
       <p className="help">
-        Any OpenAI-compatible API. Keys are saved on this computer or flash disk, in <code>data/providers.json</code>, as plain text.
+        Any OpenAI-compatible API, including Ollama or LM Studio on this computer (no key needed). Keys are saved on this computer or flash disk, in <code>data/providers.json</code>, as plain text.
         Chats sent to these models leave your computer, and the provider may charge you.
       </p>
       {providers.map((p) => (
@@ -74,7 +76,7 @@ export function Providers({ settings: s, onModelsChanged }: SettingsProps) {
           <input type="url" required value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
         </label>
         <label className="field"><span className="row-title">Provider API key</span>
-          <input type="password" required autoComplete="off" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
+          <input type="password" required={!/^http:\/\/(127\.0\.0\.1|localhost)/.test(form.baseUrl)} autoComplete="off" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
         </label>
         <label className="field"><span className="row-title">Models (optional)</span>
           <input value={form.models} placeholder="Comma separated. Leave empty to ask the provider." onChange={(e) => setForm({ ...form, models: e.target.value })} />

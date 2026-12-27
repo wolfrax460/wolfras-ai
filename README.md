@@ -8,15 +8,18 @@ browser  ->  Fastify backend (the only public part)  ->  llama-server on 127.0.0
 
 ## Portable (flash disk, Windows)
 
-1. Once, on a PC with Node.js 22+ and internet: run `make-portable.bat`.
-2. Put a `.gguf` model in `models/` (`PortableAI\models` on any drive also works). An `mmproj` file beside it turns on images.
-3. Run `start-wolfras.bat`. Copy the admin key it prints into Settings → General.
+1. Once, on a PC with Node.js 22+ and internet: run `install-to-flash.bat` and give it the drive letter. The disk must be NTFS or exFAT (NTFS for the Linux sandbox).
+2. On any Windows PC, open **Start Wolfras AI** on the disk. Copy the admin key it prints into Settings → General.
 
-Chats, keys and files stay in `data/` inside this folder. Edge must be on the PC.
+Everything is in `WolfrasAI\` on the disk: app, Node, engine, models, chats, keys and files. The computer provides the processor, RAM, internet, Edge and, if you allowed it, PowerShell.
 
-`start-in-windows-sandbox.bat` runs everything inside Windows Sandbox, with internet. It needs Windows Pro, Enterprise or Education. The sandbox can write only to this folder.
+**Models.** Put any `.gguf` file in `models\`; pick it from the menu by the message box. A model that reads images goes in its own subfolder together with its `mmproj…gguf` file. Other formats (such as safetensors) must be converted to GGUF first. Ollama, LM Studio and online APIs are added under Settings → Models → External APIs.
 
-For 12 GB of RAM use Qwen3.5-9B Q4_K_M (about 5.7 GB) or a 4B model.
+**Engine.** `wolfras.bat` runs every tool in the engine (`wolfras help`). The engine is [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT); its licence files stay in `engine\`. The admin key can also call `/v1/embeddings`, `/v1/rerank`, `/tokenize` and `/detokenize`.
+
+Run it only on computers you are allowed to use.
+
+`start-in-windows-sandbox.bat` runs everything inside Windows Sandbox, with internet. It needs Windows Pro, Enterprise or Education.
 
 ## Agent tools (admin key)
 
@@ -29,9 +32,10 @@ Web pages can contain text that tries to steer the model, so read each approval 
 | How you start | Shell the AI gets | What it can reach |
 | --- | --- | --- |
 | `start-wolfras.bat` after `setup-linux-sandbox.bat` | Linux (bash, Python, Node, git) | The workspace folder and the network |
+| `start-wolfras.bat` with `ALLOW_HOST_SHELL=true` | PowerShell on the real computer, no sandbox | Everything you can reach on that computer |
 | `start-in-windows-sandbox.bat` | PowerShell | The sandbox, this folder and the internet |
 
-Only one applies at a time: WSL does not run inside Windows Sandbox. The Linux sandbox needs WSL2 on the PC and an NTFS flash disk. It can reach your local network, and WSL is not as strong a wall as a separate machine.
+Commands on the real computer always ask first, in every mode. WSL and Windows Sandbox do not combine: WSL does not run inside Windows Sandbox. The Linux sandbox needs WSL2 on the PC and an NTFS flash disk. It can reach your local network, and WSL is not as strong a wall as a separate machine.
 
 The mode menu by the message box: **Ask first** approves every command. **Auto in sandbox** runs sandboxed commands without asking; only use it when the workspace holds nothing private. **Plan only** reads and plans but changes nothing.
 
@@ -41,8 +45,6 @@ The mode menu by the message box: **Ask first** approves every command. **Auto i
 - `data/workspace/skills/<name>/SKILL.md`: instructions it reads for matching tasks.
 - A task list, background commands, and helper agents with their own context.
 - MCP servers, under Settings → MCP.
-
-`download-model.bat` gets Qwen3.5-9B Q4_K_M into `models/`.
 
 ## External APIs (admin key)
 
