@@ -48,12 +48,14 @@ const agent = new Agent({
 
 export async function safeFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   const url = assertAllowedUrl(input);
+  const { allowRedirect, ...rest } = init as RequestInit & { allowRedirect?: boolean };
   const res = await undiciFetch(url, {
-    ...(init as object),
+    ...(rest as object),
     dispatcher: agent,
     redirect: 'manual',
     signal: init.signal ?? AbortSignal.timeout(30_000),
   });
-  if (res.status >= 300 && res.status < 400) throw new BlockedUrl('Redirects are not followed; use the final URL');
+  // Callers that follow redirects themselves must check each new address through here.
+  if (!allowRedirect && res.status >= 300 && res.status < 400) throw new BlockedUrl('Redirects are not followed; use the final URL');
   return res as unknown as Response;
 }

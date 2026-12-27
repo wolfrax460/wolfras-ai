@@ -2,11 +2,14 @@ import { existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
-import { BadRequest, buildUpstreamBody, PUBLIC_MODEL, publicError, publicResponse, publicSseLine } from './chat.js';
+import { createAgent } from './agent/tools.js';
+import { ToolError } from './agent/workspace.js';
+import { BadRequest, buildExternalBody, buildUpstreamBody, PUBLIC_MODEL, publicError, publicResponse, publicSseLine } from './chat.js';
 import type { Config } from './config.js';
 import { KeyStore, type KeyRecord } from './keys.js';
 import { QueueFullError, RateLimiter, RequestQueue } from './limits.js';
 import { Llama } from './llama.js';
+import { ProviderStore } from './providers.js';
 import { callTool, listTools, readTarget } from './mcp.js';
 import { BlockedUrl } from './safefetch.js';
 
@@ -38,7 +41,7 @@ const SANDBOX_CSP =
 const fail = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ error: { message } });
 
 /** Line-by-line rewrite of the upstream event stream. */
-async function* rewriteStream(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+async function* rewriteStream(body: ReadableStream<Uint8Array>, name: string): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffer = '';
   for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
@@ -46,7 +49,7 @@ async function* rewriteStream(body: ReadableStream<Uint8Array>): AsyncGenerator<
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() ?? '';
     for (const line of lines) {
-      const out = publicSseLine(line);
+      const out = publicSseLine(line, name);
       if (out !== null) yield `${out}\n`;
     }
   }
@@ -60,6 +63,10 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   const limiter = new RateLimiter(config.rateLimitPerMinute);
   const failures = new RateLimiter(config.authFailuresPerMinute);
   const queue = new RequestQueue(config.concurrency, config.queueSize, config.queuePerKey);
+
+  const providers = new ProviderStore(config.dataDir);
+  const agent = createAgent(config);
+  app.addHook('onClose', () => agent.close());
 
   app.decorateRequest('key', null);
 
@@ -112,18 +119,21 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   app.get('/api/health', async () => ({ ok: true, upstream: await llama.healthy() }));
 
   const modelCard = { id: PUBLIC_MODEL, object: 'model', created: 0, owned_by: PUBLIC_MODEL };
-  app.get('/v1/models', { onRequest: authenticate }, async () => ({ object: 'list', data: [modelCard] }));
+  app.get('/v1/models', { onRequest: authenticate }, async (req) => ({
+    object: 'list',
+    // Outside models cost the owner money, so only the admin sees or uses them.
+    data: [modelCard, ...(req.key!.admin ? providers.modelIds().map((id) => ({ ...modelCard, id, owned_by: id.split('::')[0]! })) : [])],
+  }));
 
   app.get('/api/info', { onRequest: authenticate }, async (req, reply) => {
+    const admin = req.key!.admin;
+    const externalModels = admin ? providers.modelIds() : [];
+    const base = { model: PUBLIC_MODEL, admin, maxTokens: config.maxTokens, maxBodyBytes: config.maxBodyBytes, externalModels, agent: admin && config.agentEnabled };
     try {
-      return {
-        model: PUBLIC_MODEL,
-        admin: req.key!.admin,
-        maxTokens: config.maxTokens,
-        maxBodyBytes: config.maxBodyBytes,
-        capabilities: await llama.capabilities(),
-      };
+      return { ...base, capabilities: await llama.capabilities() };
     } catch {
+      // With an outside model available the app is still usable without llama-server.
+      if (externalModels.length) return { ...base, capabilities: null };
       return fail(reply, 503, 'Server is not running or unreachable');
     }
   });
@@ -134,13 +144,40 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       if (!reply.raw.writableFinished) gone.abort();
     });
     // Validate before queueing, so bad requests never take a slot.
-    const body = buildUpstreamBody(req.body, config, null);
+    const asked = (req.body as { model?: unknown } | null)?.model;
+    let outside: ReturnType<ProviderStore['find']>;
+    if (typeof asked === 'string' && asked.includes('::')) {
+      if (!req.key!.admin) return fail(reply, 403, 'Only the admin key can use outside models.');
+      outside = providers.find(asked);
+      if (!outside) return fail(reply, 400, 'That outside model is not set up.');
+    }
+    const name = outside ? String(asked) : PUBLIC_MODEL;
+    const body = outside ? buildExternalBody(req.body, config, outside.model) : buildUpstreamBody(req.body, config, null);
 
     let release = () => {};
     const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(config.requestTimeoutMs)]);
 
     // Queueing plus the wait for llama-server's first byte. Failures come back as values.
     const connect = async (): Promise<{ upstream: Response } | { status: number; message: string }> => {
+      if (outside) {
+        // Runs on someone else's hardware, so it does not wait in the local queue.
+        try {
+          const upstream = await fetch(`${outside.provider.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${outside.provider.apiKey}` },
+            body: JSON.stringify(body),
+            redirect: 'error',
+            signal,
+          });
+          if (upstream.ok) return { upstream };
+          const data = (await upstream.json().catch(() => null)) as { error?: { message?: string } } | null;
+          // Only the admin gets here, so the provider's own words help.
+          const message = data?.error?.message ?? `${outside.provider.name} answered ${upstream.status}`;
+          return { status: upstream.status < 500 ? 400 : 502, message };
+        } catch {
+          return { status: 502, message: `Could not reach ${outside.provider.name}` };
+        }
+      }
       try {
         release = await queue.acquire(req.key!.id, gone.signal);
       } catch (error) {
@@ -183,7 +220,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
               late = await Promise.race([pending, tick()]);
               clearTimeout(timer);
             }
-            if ('upstream' in late) yield* rewriteStream(late.upstream.body!);
+            if ('upstream' in late) yield* rewriteStream(late.upstream.body!, name);
             else yield `data: ${JSON.stringify({ error: { message: late.message } })}\n\n`;
           })(),
         ),
@@ -196,9 +233,9 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       if (outcome.status === 429) reply.header('retry-after', 5);
       return fail(reply, outcome.status, outcome.message);
     }
-    if (body.stream) return sendStream(Readable.from(rewriteStream(outcome.upstream.body!)));
+    if (body.stream) return sendStream(Readable.from(rewriteStream(outcome.upstream.body!, name)));
     try {
-      return publicResponse(await outcome.upstream.json());
+      return publicResponse(await outcome.upstream.json(), name);
     } catch {
       return fail(reply, 502, 'The model could not process this request.');
     } finally {
@@ -293,6 +330,39 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       return callTool(target, name, typeof args === 'object' && args ? (args as Record<string, unknown>) : {});
     }),
   );
+
+  // ---- Outside providers: admin only; keys are never sent back ----
+  const summary = () => ({ providers: providers.list().map((p) => ({ name: p.name, baseUrl: p.baseUrl, models: p.models })) });
+  app.get('/api/providers', { onRequest: adminOnly }, async () => summary());
+  app.post('/api/providers', { onRequest: adminOnly }, async (req) => {
+    await providers.add(req.body);
+    return summary();
+  });
+  app.delete<{ Querystring: { name?: string } }>('/api/providers', { onRequest: adminOnly }, async (req) => {
+    providers.remove(req.query.name ?? '');
+    return summary();
+  });
+
+  // ---- Agent tools: they act from this computer, so admin only ----
+  if (config.agentEnabled) {
+    app.get('/api/agent/tools', { onRequest: adminOnly }, async () => ({ tools: agent.definitions() }));
+    app.post<{ Body: { name?: unknown; arguments?: unknown; approved?: unknown } }>(
+      '/api/agent/call',
+      { onRequest: adminOnly },
+      async (req) => {
+        const { name, arguments: args, approved } = req.body ?? {};
+        const input = typeof args === 'object' && args ? (args as Record<string, unknown>) : {};
+        if (typeof name !== 'string') throw new BadRequest('"name" is required');
+        if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true };
+        try {
+          return { text: await agent.call(name, input, approved === true) };
+        } catch (error) {
+          const message = error instanceof ToolError || error instanceof BlockedUrl ? error.message : ((error as Error).message ?? 'failed').split('\n')[0];
+          return { text: `Error: ${message}` };
+        }
+      },
+    );
+  }
 
   if (existsSync(config.webDir)) void app.register(fastifyStatic, { root: config.webDir });
 

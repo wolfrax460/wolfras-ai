@@ -11,6 +11,8 @@ import { Sidebar } from './ui/Sidebar';
 
 type Status = 'checking' | 'ok' | 'down' | 'unauthorized';
 
+const OUTSIDE_CAPS = { vision: true, audio: false, reasoning: false, tools: true, contextSize: null };
+
 export function App({ initial }: { initial: Settings }) {
   const [settings, setSettings] = useState(initial);
   const [status, setStatus] = useState<Status>('checking');
@@ -24,6 +26,8 @@ export function App({ initial }: { initial: Settings }) {
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const key = settings.apiKey;
+  const external = useRef(settings.externalModel);
+  external.current = settings.externalModel;
 
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((s) => {
@@ -35,11 +39,17 @@ export function App({ initial }: { initial: Settings }) {
 
   const connect = useCallback(async () => {
     try {
-      if (!(await api.health())) throw new api.ApiError('', 0);
-      const next = await api.serverInfo(key);
+      const up = await api.health();
+      const next = await api.serverInfo(key).catch((e: unknown) => {
+        throw up ? e : new api.ApiError('', 0);
+      });
       setInfo(next);
-      setStatus('ok');
-      setModels(next.admin ? (await api.listModels(key)).models : []);
+      // Without the local model, only an outside model can answer.
+      const outside = next.externalModels.includes(external.current);
+      setStatus(up || outside ? 'ok' : 'down');
+      if (!up && !outside) setStatusText('The local model is not running. Start it, or pick an outside model.');
+      // The model list needs llama-server.
+      setModels(next.admin && up ? (await api.listModels(key)).models : []);
     } catch (e) {
       const unauthorized = e instanceof api.ApiError && (e.status === 401 || e.status === 429);
       setStatus(unauthorized ? 'unauthorized' : 'down');
@@ -52,7 +62,7 @@ export function App({ initial }: { initial: Settings }) {
     // Wait for typing to stop before testing a new key.
     const first = setTimeout(() => void connect(), 400);
     const poll = setInterval(async () => {
-      const up = await api.health();
+      const up = (await api.health()) || !!external.current;
       setStatus((s) => {
         if (!up) return 'down';
         if (s === 'down') void connect();
@@ -66,7 +76,17 @@ export function App({ initial }: { initial: Settings }) {
     };
   }, [connect]);
 
-  const chat = useChat(settings, info?.capabilities ?? null, connect);
+  const picked = useRef(settings.externalModel);
+  useEffect(() => {
+    if (picked.current === settings.externalModel) return;
+    picked.current = settings.externalModel;
+    void connect();
+  }, [settings.externalModel, connect]);
+
+  // Outside models are assumed to see images and call tools; their thinking is not ours to set.
+  const outside = !!info?.externalModels.includes(settings.externalModel);
+  const caps = outside ? OUTSIDE_CAPS : (info?.capabilities ?? null);
+  const chat = useChat(settings, caps, connect, !!info?.agent);
   const currentId = chat.current?.id;
 
   useEffect(() => {
@@ -114,11 +134,15 @@ export function App({ initial }: { initial: Settings }) {
   const composer = (
     <Composer
       settings={settings}
-      caps={info?.capabilities ?? null}
+      caps={caps}
+      externalModels={info?.externalModels ?? []}
       ready={status === 'ok'}
       generating={chat.generating}
       models={info?.admin ? models : []}
-      onPickModel={(id) => void api.modelAction(key, 'load', id).then(connect, connect)}
+      onPickModel={(id) => {
+        update({ externalModel: id.includes('::') ? id : '' });
+        if (id && !id.includes('::')) void api.modelAction(key, 'load', id).then(connect, connect);
+      }}
       onThinking={(thinking) => update({ thinking })}
       onSend={(text, files) => {
         follow.current = true;
@@ -213,7 +237,7 @@ export function App({ initial }: { initial: Settings }) {
         <SettingsModal
           settings={settings}
           update={update}
-          caps={info?.capabilities ?? null}
+          caps={caps}
           admin={!!info?.admin}
           onDataChanged={chat.reload}
           onModelsChanged={() => void connect()}

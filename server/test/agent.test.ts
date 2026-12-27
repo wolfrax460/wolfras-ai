@@ -1,0 +1,114 @@
+import { mkdtempSync, symlinkSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runCode } from '../src/agent/code.js';
+import { startProxy } from '../src/agent/proxy.js';
+import { parseDuckDuckGo, request as fetchText } from '../src/agent/web.js';
+import { Workspace } from '../src/agent/workspace.js';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { KeyStore } from '../src/keys.js';
+import { ProviderStore } from '../src/providers.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'wai-agent-'));
+const keys = new KeyStore(dir);
+const admin = keys.create('a', true).key;
+const user = keys.create('u').key;
+const app = buildApp(loadConfig({ DATA_DIR: dir, LLAMA_URL: 'http://127.0.0.1:1' }), () => {});
+afterAll(() => app.close());
+
+const call = (key: string, payload: object) =>
+  app.inject({ method: 'POST', url: '/api/agent/call', headers: { authorization: `Bearer ${key}` }, payload });
+
+describe('workspace', () => {
+  const files = new Workspace(join(dir, 'ws'));
+  it('reads, edits and searches its own folder', () => {
+    files.write('a/b.txt', 'hello world');
+    files.edit('a/b.txt', 'world', 'wolf');
+    expect(files.read('a/b.txt')).toBe('hello wolf');
+    expect(files.search('wolf')).toContain('a/b.txt:1');
+  });
+  it('refuses to leave it, including through links', () => {
+    expect(() => files.read('../keys.json')).toThrow(/outside/);
+    expect(() => files.write('/etc/x', 'y')).toThrow(/outside/);
+    symlinkSync(dir, join(dir, 'ws', 'link'), 'junction');
+    expect(() => files.read('link/keys.json')).toThrow(/outside/);
+    expect(() => files.write('link/new.txt', 'y')).toThrow(/outside/);
+  });
+});
+
+describe('code sandbox', () => {
+  const files = new Workspace(join(dir, 'code'));
+  it('runs code and uses workspace files', async () => {
+    expect(await runCode('writeFile("n.txt", String(6*7)); console.log(readFile("n.txt"))', files)).toBe('42');
+  });
+  it('has no host access and cannot run forever', async () => {
+    expect(await runCode('[typeof process, typeof require, typeof fetch].join()', files)).toBe('=> undefined,undefined,undefined');
+    expect(await runCode('readFile("../keys.json")', files)).toMatch(/outside/);
+    expect(await runCode('for(;;){}', files, 200)).toMatch(/interrupted/);
+  });
+});
+
+describe('web', () => {
+  it('refuses private addresses', async () => {
+    await expect(fetchText('GET', 'http://127.0.0.1:8080/')).rejects.toThrow(/public/);
+    await expect(fetchText('GET', 'http://localhost/')).rejects.toThrow();
+  });
+  it('reads DuckDuckGo results', () => {
+    const html = '<h2 class="result__title"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2F">Ex &amp; co</a></h2><a class="result__snippet">About <b>it</b></a>';
+    expect(parseDuckDuckGo(html)).toEqual([{ title: 'Ex & co', url: 'https://example.com/', snippet: 'About it' }]);
+  });
+  it("blocks the browser's proxy from reaching this computer", async () => {
+    const local = createServer((_q, r) => r.end('secret'));
+    await new Promise<void>((done) => local.listen(0, '127.0.0.1', done));
+    const proxy = await startProxy();
+    const target = `http://127.0.0.1:${(local.address() as { port: number }).port}/`;
+    const status = await new Promise((done) => {
+      const u = new URL(proxy.url);
+      request({ host: u.hostname, port: u.port, path: target }, (res) => done(res.resume().statusCode)).end();
+    });
+    expect(status).toBe(403);
+    proxy.server.close();
+    local.close();
+  });
+});
+
+describe('agent routes', () => {
+  it('are for the admin only', async () => {
+    expect((await call(user, { name: 'list_files' })).statusCode).toBe(403);
+    expect((await call(admin, { name: 'list_files' })).json()).toEqual({ text: 'Nothing found' });
+  });
+  it('need approval before acting on the outside world', async () => {
+    const post = { name: 'http_request', arguments: { method: 'POST', url: 'http://127.0.0.1/' } };
+    expect((await call(admin, post)).json()).toEqual({ needsApproval: true });
+    expect((await call(admin, { ...post, approved: true })).json().text).toMatch(/^Error: .*public/);
+    expect((await call(admin, { name: 'browser_click', arguments: { ref: 1 } })).json()).toEqual({ needsApproval: true });
+  });
+});
+
+describe('external providers', () => {
+  beforeAll(async () => {
+    await new ProviderStore(dir).add({ name: 'test', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-secret', models: ['m1'] });
+  });
+  const get = (url: string, key: string) => app.inject({ url, headers: { authorization: `Bearer ${key}` } });
+
+  it('never returns their keys, and hides them from normal users', async () => {
+    const listed = await get('/api/providers', admin);
+    expect(listed.body).not.toContain('sk-secret');
+    expect((await get('/api/providers', user)).statusCode).toBe(403);
+    expect((await get('/v1/models', admin)).body).toContain('test::m1');
+    expect((await get('/v1/models', user)).body).not.toContain('test::m1');
+  });
+  it('refuses a normal user who asks for one', async () => {
+    const res = await app.inject({
+      method: 'POST', url: '/v1/chat/completions', headers: { authorization: `Bearer ${user}` },
+      payload: { model: 'test::m1', messages: [{ role: 'user', content: 'hi' }] },
+    });
+    expect(res.statusCode).toBe(403);
+  });
+  it('requires https', async () => {
+    await expect(new ProviderStore(dir).add({ name: 'x', baseUrl: 'http://a.b', apiKey: 'k', models: ['m'] })).rejects.toThrow(/https/);
+  });
+});

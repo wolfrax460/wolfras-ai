@@ -10,6 +10,19 @@ export type Segment = { kind: 'steps'; id: string; steps: Step[] } | { kind: 'te
 const TOOLS: Record<string, { now: string; done: string }> = {
   current_time: { now: 'Checking the time', done: 'checked the time' },
   run_javascript: { now: 'Running code', done: 'ran code' },
+  web_search: { now: 'Searching the web', done: 'searched the web' },
+  fetch_page: { now: 'Reading a page', done: 'read a page' },
+  http_request: { now: 'Sending a request', done: 'sent a request' },
+  browser_open: { now: 'Opening a page', done: 'browsed the web' },
+  browser_read: { now: 'Reading the page', done: 'browsed the web' },
+  browser_click: { now: 'Clicking', done: 'clicked on a page' },
+  browser_type: { now: 'Typing', done: 'typed on a page' },
+  list_files: { now: 'Looking at files', done: 'looked at files' },
+  search_files: { now: 'Searching files', done: 'searched files' },
+  read_file: { now: 'Reading a file', done: 'read a file' },
+  write_file: { now: 'Writing a file', done: 'wrote a file' },
+  edit_file: { now: 'Editing a file', done: 'edited a file' },
+  run_code: { now: 'Running code', done: 'ran code' },
   search_chats: { now: 'Searching your chats', done: 'searched your chats' },
 };
 

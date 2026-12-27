@@ -6,6 +6,28 @@ A web chat app and a small backend for a local model served by llama.cpp.
 browser  ->  Fastify backend (the only public part)  ->  llama-server on 127.0.0.1
 ```
 
+## Portable (flash disk, Windows)
+
+1. Once, on a PC with Node.js 22+ and internet: run `make-portable.bat`.
+2. Put a `.gguf` model in `models/` (`PortableAI\models` on any drive also works). An `mmproj` file beside it turns on images.
+3. Run `start-wolfras.bat`. Copy the admin key it prints into Settings → General.
+
+Chats, keys and files stay in `data/` inside this folder. Edge must be on the PC.
+
+`start-in-windows-sandbox.bat` runs everything inside Windows Sandbox, with internet. It needs Windows Pro, Enterprise or Education. The sandbox can write only to this folder.
+
+For 12 GB of RAM use Qwen3.5-9B Q4_K_M (about 5.7 GB) or a 4B model.
+
+## Agent tools (admin key)
+
+Web search, page reading, HTTP requests, a separate browser with an empty profile, files in `data/workspace`, and JavaScript in a QuickJS sandbox. Clicking, typing and sending data ask you first. The tools cannot reach this computer or your local network. There are no shell commands.
+
+Web pages can contain text that tries to steer the model, so read each approval before you accept it.
+
+## External APIs (admin key)
+
+Settings → Models → External APIs. Any OpenAI-compatible HTTPS API. Keys are stored as plain text in `data/providers.json`: if you lose the flash disk, revoke them at the provider.
+
 ## Local setup
 
 You need Node.js 22 or newer and a recent [llama.cpp](https://github.com/ggml-org/llama.cpp/releases).

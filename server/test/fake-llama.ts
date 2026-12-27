@@ -64,9 +64,20 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
       if (text.includes('overflow')) return json({ error: { message: 'exceeds the available context size /secret' } }, 400);
       const base = { id: 'x', object: 'chat.completion', created: 1, model: models[0]!.id, system_fingerprint: 'secret-build' };
       const timings = { prompt_n: 5, predicted_n: 7, predicted_per_second: 12.5 };
-      const toolName = text.includes('javascript') ? 'run_javascript' : text.includes('what time') ? 'current_time' : null;
+      const browse = /browse (\S+)/.exec(text)?.[1];
+      const [toolName, args]: [string | null, object] = text.includes('javascript')
+        ? ['run_javascript', { code: 'console.log(typeof fetch, location.origin); 6 * 7' }]
+        : text.includes('what time')
+          ? ['current_time', {}]
+          : text.includes('save a note')
+            ? ['write_file', { path: 'note.txt', content: 'remember the wolf' }]
+            : browse
+              ? ['browser_open', { url: browse }]
+              : text.includes('click the button')
+                ? ['browser_click', { ref: 1 }]
+                : [null, {}];
       const wantsTool = body.tools?.length && last.role === 'user' && toolName;
-      const toolArgs = toolName === 'run_javascript' ? JSON.stringify({ code: 'console.log(typeof fetch, location.origin); 6 * 7' }) : '{}';
+      const toolArgs = JSON.stringify(args);
       const reply =
         last.role === 'tool'
           ? `The tool said: ${last.content}`

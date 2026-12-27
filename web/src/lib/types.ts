@@ -35,6 +35,10 @@ export interface Settings {
   customJson: string;
   customCss: string;
   thinking: ThinkingLevel;
+  /** Web, browser, file and code tools (admin). */
+  agentTools: boolean;
+  /** "provider::model" for an outside API; empty for the local model. */
+  externalModel: string;
 }
 
 export interface Attachment {
@@ -105,7 +109,9 @@ export interface ServerInfo {
   admin: boolean;
   maxTokens: number;
   maxBodyBytes: number;
-  capabilities: Capabilities;
+  capabilities: Capabilities | null;
+  externalModels: string[];
+  agent: boolean;
 }
 
 export interface ModelEntry {

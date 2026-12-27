@@ -4,11 +4,12 @@ import * as api from '../lib/api';
 import { groupModels, modelName } from '../lib/models';
 import type { ModelEntry } from '../lib/types';
 import { Row, Toggle } from './common';
+import { Providers } from './Providers';
 import type { SettingsProps } from './Settings';
 
 const SUGGESTED = [
-  'Qwen/Qwen3-4B-GGUF:Q4_K_M',
-  'Qwen/Qwen3-8B-GGUF:Q4_K_M',
+  'unsloth/Qwen3.5-9B-GGUF:Q4_K_M',
+  'unsloth/Qwen3.5-4B-GGUF:Q4_K_M',
   'ggml-org/gemma-3-4b-it-GGUF:Q4_K_M',
 ];
 
@@ -154,7 +155,7 @@ export function ModelsTab(props: SettingsProps) {
       <Row title="Show model modalities & capabilities in models selector" help="Show the vision, audio, reasoning and tools icons on model rows.">
         <Toggle label="Show model capabilities" checked={s.showCapabilities} onChange={(v) => update({ showCapabilities: v })} />
       </Row>
-      {props.admin ? <Manager {...props} /> : <p className="help">Signed-in users see one model, Wolfras AI. Enter the admin key in General to manage models.</p>}
+      {props.admin ? <><Manager {...props} /><Providers {...props} /></> : <p className="help">Signed-in users see one model, Wolfras AI. Enter the admin key in General to manage models.</p>}
     </>
   );
 }

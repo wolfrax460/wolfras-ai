@@ -111,9 +111,22 @@ export function buildUpstreamBody(
   return body;
 }
 
+/** The smaller set of fields outside OpenAI-compatible APIs understand. */
+export function buildExternalBody(input: unknown, limits: { maxTokens: number; maxMessages: number }, model: string): Json {
+  const full = buildUpstreamBody(input, limits, model);
+  const body: Json = {};
+  for (const key of ['model', 'stream', 'stream_options', 'max_tokens', 'temperature', 'top_p', 'stop', 'seed', 'response_format', 'tools', 'tool_choice']) {
+    if (full[key] !== undefined) body[key] = full[key];
+  }
+  // Some providers reject max_tokens 0 and llama-only message fields.
+  if (body.max_tokens === 0) body.max_tokens = 1;
+  body.messages = (full.messages as Json[]).map(({ reasoning_content: _, ...message }) => message);
+  return body;
+}
+
 /** Rebuilds a response object from known fields, so file names and build details cannot leak. */
-export function publicResponse(data: unknown): Json {
-  const out: Json = { model: PUBLIC_MODEL };
+export function publicResponse(data: unknown, name: string = PUBLIC_MODEL): Json {
+  const out: Json = { model: name };
   if (!isObject(data)) return out;
   for (const key of ['id', 'object', 'created', 'choices', 'usage', 'timings']) {
     if (data[key] !== undefined) out[key] = data[key];
@@ -135,7 +148,7 @@ export function publicError(status: number, data: unknown): { status: number; me
 }
 
 /** Rewrites one line of the server-sent event stream. */
-export function publicSseLine(line: string): string | null {
+export function publicSseLine(line: string, name: string = PUBLIC_MODEL): string | null {
   if (!line.startsWith('data:')) return line.startsWith(':') || line === '' ? line : null;
   const payload = line.slice(5).trim();
   if (payload === '[DONE]') return 'data: [DONE]';
@@ -144,7 +157,7 @@ export function publicSseLine(line: string): string | null {
     if (isObject(data) && data.error) {
       return `data: ${JSON.stringify({ error: { message: publicError(500, data).message } })}`;
     }
-    return `data: ${JSON.stringify(publicResponse(data))}`;
+    return `data: ${JSON.stringify(publicResponse(data, name))}`;
   } catch {
     return null;
   }

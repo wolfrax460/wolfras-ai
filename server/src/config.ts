@@ -18,6 +18,12 @@ export interface Config {
   queuePerKey: number;
   requestTimeoutMs: number;
   keepAliveMs: number;
+  agentEnabled: boolean;
+  workspaceDir: string;
+  browserHeadless: boolean;
+  browserPath: string;
+  tavilyKey: string;
+  braveKey: string;
 }
 
 function int(value: string | undefined, fallback: number, min = 1): number {
@@ -46,5 +52,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     queuePerKey: int(env.QUEUE_PER_KEY, 2),
     requestTimeoutMs: int(env.REQUEST_TIMEOUT_SECONDS, 1800) * 1000,
     keepAliveMs: int(env.KEEPALIVE_MS, 15_000),
+    agentEnabled: env.AGENT_ENABLED !== 'false',
+    workspaceDir: resolve(root, env.WORKSPACE_DIR || resolve(root, env.DATA_DIR || 'data', 'workspace')),
+    browserHeadless: env.BROWSER_HEADLESS === 'true',
+    browserPath: env.BROWSER_PATH || '',
+    tavilyKey: env.TAVILY_API_KEY || '',
+    braveKey: env.BRAVE_API_KEY || '',
   };
 }

@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { chromium, type Page } from 'playwright-core';
+import { rules } from '../../server/src/agent/proxy.js';
 import { buildApp } from '../../server/src/app.js';
 import { loadConfig } from '../../server/src/config.js';
 import { KeyStore } from '../../server/src/keys.js';
@@ -20,7 +23,19 @@ const admin = keys.create('admin', true).key;
 const user = keys.create('user').key;
 
 const fake = await startFake({ router: true, vision: true, audio: true, delayMs: 5 });
-const config = loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, RATE_LIMIT_PER_MINUTE: '10000' });
+const chrome = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+const config = loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, RATE_LIMIT_PER_MINUTE: '10000', BROWSER_HEADLESS: 'true', BROWSER_PATH: chrome });
+
+// A page for the agent's browser, and a second fake standing in for an outside API.
+const site = createServer((_req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html' });
+  res.end('<title>Den</title><button onclick="document.body.append(\' The wolf howled.\')">Howl</button>');
+});
+await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
+const siteUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
+rules.allow = (address) => address === '127.0.0.1'; // only for this test
+const outside = await startFake({});
+const providersFile = join(dir, 'providers.json');
 const app = buildApp(config, () => {});
 const url = await app.listen({ host: '127.0.0.1', port: 0 });
 
@@ -164,6 +179,38 @@ await step('browser tools run, and JavaScript is isolated', async () => {
   assert.match(result.content, /null/); // opaque origin
 });
 
+await step('agent writes files, browses, and asks before clicking', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('save a note');
+  await done();
+  assert.equal(readFileSync(join(dir, 'workspace', 'note.txt'), 'utf8'), 'remember the wolf');
+  await reply().getByRole('button', { name: /wrote a file/ }).waitFor();
+  await ask(`browse ${siteUrl}`);
+  await done();
+  assert.match(lastChat().messages.at(-1).content, /Den[\s\S]*\[1\] button/);
+  const asked = page.waitForEvent('dialog');
+  await ask('click the button');
+  assert.match((await asked).message(), /browser_click/);
+  await done();
+  assert.match(lastChat().messages.at(-1).content, /The wolf howled/);
+});
+
+await step('an outside model can be picked and answers', async () => {
+  writeFileSync(providersFile, JSON.stringify([{ name: 'acme', baseUrl: `${outside.url}/v1`, apiKey: 'sk-test', models: ['big-model'] }]));
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Model' }).selectOption('acme::big-model');
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await box().fill('hello outside');
+  await page.keyboard.press('Enter');
+  await reply().getByText('You said: hello outside').waitFor();
+  const sent = outside.requests.filter((r) => r.path === '/v1/chat/completions').at(-1)!.body;
+  assert.equal(sent.model, 'big-model');
+  assert.ok(sent.messages[0].content.startsWith('You are Wolfras AI'));
+  assert.equal(sent.cache_prompt, undefined);
+  await page.getByRole('combobox', { name: 'Model' }).selectOption({ index: 0 });
+  seen = chatCount();
+});
+
 await step('rename, search, export and delete conversations', async () => {
   const row = page.locator('.sidebar li', { hasText: 'use javascript' });
   await row.hover();
@@ -278,7 +325,7 @@ await step('admin manages models; names follow the setting', async () => {
   await settings('Models');
   await page.locator('.model', { hasText: 'Secret-Qwen' }).getByText('in use').waitFor();
   await page.screenshot({ path: join(shots, 'models.png') });
-  await page.getByRole('dialog').locator('select').selectOption('raw');
+  await page.getByRole('dialog').getByLabel(/Model names/).selectOption('raw');
   await page.locator('.model', { hasText: 'Qwen/Secret-Qwen-GGUF:Q4_K_M' }).first().waitFor();
   await page.locator('.model', { hasText: 'gemma' }).first().getByRole('button', { name: 'Use' }).click();
   await page.waitForTimeout(300);
@@ -346,4 +393,6 @@ await step('no page errors', async () => assert.deepEqual(problems, []));
 await browser.close();
 await app.close();
 fake.server.close();
+outside.server.close();
+site.close();
 if (!process.env.SHOTS) rmSync(dir, { recursive: true, force: true });

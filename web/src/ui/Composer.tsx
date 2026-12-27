@@ -16,6 +16,7 @@ interface Props {
   generating: boolean;
   /** Admins see the models on the server; everyone else only ever sees Wolfras AI. */
   models: ModelEntry[];
+  externalModels: string[];
   onPickModel: (id: string) => void;
   onThinking: (level: ThinkingLevel) => void;
   onSend: (text: string, attachments: Attachment[]) => Promise<boolean>;
@@ -180,18 +181,24 @@ export function Composer(props: Props) {
                 }
               }}
             />
-            {props.models.length > 0 && (
+            {(props.models.length > 0 || props.externalModels.length > 0) && (
               <select
                 className="model-picker" aria-label="Model"
-                value={props.models.find((m) => m.active)?.id ?? ''}
+                value={props.externalModels.includes(settings.externalModel) ? settings.externalModel : (props.models.find((m) => m.active)?.id ?? '')}
                 onChange={(e) => props.onPickModel(e.target.value)}
               >
+                {!props.models.length && <option value="">Wolfras AI (local)</option>}
                 {props.models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {modelName(m.id, settings.modelNames)}
                     {settings.showCapabilities ? `${m.vision ? ' 👁' : ''}${m.audio ? ' 🎤' : ''}${m.active && caps?.reasoning ? ' 🧠' : ''}${m.active && caps?.tools ? ' 🔧' : ''}` : ''}
                   </option>
                 ))}
+                {props.externalModels.length > 0 && (
+                  <optgroup label="External">
+                    {props.externalModels.map((id) => <option key={id} value={id}>{id.replace('::', ': ')}</option>)}
+                  </optgroup>
+                )}
               </select>
             )}
             <div className="popover-anchor">

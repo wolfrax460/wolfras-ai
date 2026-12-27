@@ -58,6 +58,29 @@ export const mcpCall = (key: string, server: { url: string; token: string }, nam
     signal,
   });
 
+export interface Provider {
+  name: string;
+  baseUrl: string;
+  models: string[];
+}
+type Providers = { providers: Provider[] };
+export const listProviders = (key: string) => json<Providers>('/api/providers', key);
+export const addProvider = (key: string, provider: object) => json<Providers>('/api/providers', key, { method: 'POST', json: provider });
+export const removeProvider = (key: string, name: string) =>
+  json<Providers>(`/api/providers?name=${encodeURIComponent(name)}`, key, { method: 'DELETE' });
+
+export interface AgentDefinition {
+  type: 'function';
+  function: { name: string; description: string; parameters: object };
+}
+export const agentTools = (key: string) => json<{ tools: AgentDefinition[] }>('/api/agent/tools', key);
+export const agentCall = (key: string, name: string, args: unknown, approved: boolean, signal?: AbortSignal) =>
+  json<{ text?: string; needsApproval?: boolean }>('/api/agent/call', key, {
+    method: 'POST',
+    json: { name, arguments: args, approved },
+    signal,
+  });
+
 export async function complete(key: string, body: object, signal?: AbortSignal): Promise<string> {
   const data = await json<{ choices?: { message?: { content?: string } }[] }>('/v1/chat/completions', key, {
     method: 'POST',
@@ -83,6 +106,8 @@ interface Chunk {
     delta?: {
       content?: string | null;
       reasoning_content?: string | null;
+      /** What some outside APIs call it. */
+      reasoning?: string | null;
       tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
     };
   }[];
@@ -94,7 +119,7 @@ export function applyChunk(draft: Draft, chunk: Chunk): void {
   const choice = chunk.choices?.[0];
   if (!choice) return;
   draft.content += choice.delta?.content ?? '';
-  draft.reasoning += choice.delta?.reasoning_content ?? '';
+  draft.reasoning += choice.delta?.reasoning_content ?? choice.delta?.reasoning ?? '';
   for (const t of choice.delta?.tool_calls ?? []) {
     const call = (draft.toolCalls[t.index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
     if (t.id) call.id = t.id;

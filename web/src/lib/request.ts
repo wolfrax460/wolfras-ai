@@ -67,6 +67,7 @@ export function requestBody(messages: Part[], settings: Settings, caps: Capabili
     ...thinkingParams(settings.thinking, caps),
     cache_prompt: true,
     ...custom,
+    ...(settings.externalModel ? { model: settings.externalModel } : {}),
     ...extra,
     messages,
   };

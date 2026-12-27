@@ -8,7 +8,7 @@ import type { SettingsProps } from './Settings';
 
 const empty = (): McpServer => ({ id: uid(), name: '', url: '', token: '', enabled: true });
 
-export function McpTab({ settings: s, update, caps }: SettingsProps) {
+export function McpTab({ settings: s, update, caps, admin }: SettingsProps) {
   const [form, setForm] = useState<McpServer | null>(null);
   const [status, setStatus] = useState<Record<string, string>>({});
 
@@ -81,6 +81,11 @@ export function McpTab({ settings: s, update, caps }: SettingsProps) {
       <Row title="Enable MCP and browser tools" help="Let the model call tools in chats: your MCP servers, and the tools that run in the browser (current time, JavaScript sandbox, search chats). Tools run without asking first, so only add servers you trust.">
         <Toggle label="Enable MCP and browser tools" checked={s.toolsEnabled} onChange={(v) => update({ toolsEnabled: v })} />
       </Row>
+      {admin && (
+        <Row title="Agent tools" help="Web search, reading pages, a separate browser, files in the workspace folder and sandboxed code. Clicking, typing and sending data ask you first. Needs the switch above.">
+          <Toggle label="Agent tools" checked={s.agentTools} onChange={(v) => update({ agentTools: v })} />
+        </Row>
+      )}
       {caps && !caps.tools && <p className="note">The current model does not support tool calls, so no tools are offered to it.</p>}
     </>
   );

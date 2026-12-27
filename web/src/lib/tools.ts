@@ -1,5 +1,5 @@
 /** Tools the model can call: three that run in the browser, plus the user's MCP servers. */
-import { mcpCall, mcpTools } from './api';
+import { agentCall, agentTools, mcpCall, mcpTools } from './api';
 import { allMessages, listConversations } from './db';
 import type { Settings } from './types';
 
@@ -72,9 +72,34 @@ export const BUILTINS: Tool[] = [
   ),
 ];
 
-export async function gatherTools(settings: Settings): Promise<{ tools: Tool[]; failed: string[] }> {
+/** The server's web, browser, file and code tools. Acting on the outside world asks first. */
+async function serverTools(key: string): Promise<Tool[]> {
+  return (await agentTools(key)).tools.map((definition) => ({
+    definition,
+    run: async (args, signal) => {
+      const { name } = definition.function;
+      let out = await agentCall(key, name, args, false, signal);
+      if (out.needsApproval) {
+        if (!confirm(`Allow the AI to do this?\n\n${name}\n${JSON.stringify(args, null, 2).slice(0, 1500)}`)) {
+          return 'The user said no. Do not try this again unless they ask.';
+        }
+        out = await agentCall(key, name, args, true, signal);
+      }
+      return out.text ?? '';
+    },
+  }));
+}
+
+export async function gatherTools(settings: Settings, agent = false): Promise<{ tools: Tool[]; failed: string[] }> {
   const tools = [...BUILTINS];
   const failed: string[] = [];
+  if (agent && settings.agentTools) {
+    try {
+      tools.push(...(await serverTools(settings.apiKey)));
+    } catch {
+      failed.push('agent tools');
+    }
+  }
   const names = new Set(tools.map((t) => t.definition.function.name));
   await Promise.all(
     settings.mcpServers

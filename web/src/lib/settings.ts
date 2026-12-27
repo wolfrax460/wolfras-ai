@@ -27,6 +27,8 @@ export const DEFAULTS: Settings = {
   customJson: '',
   customCss: '',
   thinking: 'max',
+  agentTools: true,
+  externalModel: '',
 };
 
 const CHOICES: Partial<Record<keyof Settings, string[]>> = {

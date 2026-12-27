@@ -7,14 +7,14 @@ import { gatherTools, type Tool } from './tools';
 import { leafUnder, pathTo } from './tree';
 import type { Attachment, Capabilities, Conversation, Message, Settings } from './types';
 
-const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_ROUNDS = 20;
 
 export interface Live {
   conversationId: string;
   messages: Message[];
 }
 
-export function useChat(settings: Settings, caps: Capabilities | null, onFailure: () => void) {
+export function useChat(settings: Settings, caps: Capabilities | null, onFailure: () => void, agent = false) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [current, setCurrent] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -92,7 +92,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
         let tools: Tool[] = [];
         let notice = '';
         if (settings.toolsEnabled && caps?.tools) {
-          const gathered = await gatherTools(settings);
+          const gathered = await gatherTools(settings, agent);
           tools = gathered.tools;
           if (gathered.failed.length) notice = `Could not reach MCP server: ${gathered.failed.join(', ')}`;
         }
@@ -192,7 +192,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
         void complete(settings.apiKey, requestBody([...history, { role: 'user', content: ' ' }], settings, caps, { max_tokens: 0 }), next.signal).catch(() => {});
       }
     },
-    [caps, onFailure, save, settings],
+    [agent, caps, onFailure, save, settings],
   );
 
   const start = useCallback(() => {
