@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { chromium, type Page } from 'playwright-core';
 import { rules } from '../../server/src/agent/proxy.js';
+import { appUrl, localKey } from '../../server/src/launch.js';
 import { buildApp } from '../../server/src/app.js';
 import { loadConfig } from '../../server/src/config.js';
 import { KeyStore } from '../../server/src/keys.js';
@@ -230,6 +231,18 @@ await step('works in a folder the user picks', async () => {
   page.on('dialog', (d) => void d.accept());
   page.once('dialog', () => {});
   rmSync(project, { recursive: true });
+});
+
+await step('the launcher address signs in by itself', async () => {
+  const fresh = await browser.newContext();
+  const other = await fresh.newPage();
+  await other.goto(appUrl(Number(new URL(page.url()).port), localKey(dir)));
+  await other.getByText('Hello there').waitFor();
+  await other.getByText('API key needed').waitFor({ state: 'detached' });
+  await other.waitForTimeout(800);
+  assert.equal(await other.getByText('API key needed').count(), 0);
+  assert.equal(new URL(other.url()).hash, '');
+  await fresh.close();
 });
 
 await step('an outside model can be picked and answers', async () => {

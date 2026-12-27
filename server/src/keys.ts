@@ -72,6 +72,11 @@ export class KeyStore {
     return true;
   }
 
+  /** Deletes every key with this name, so keys made at each start do not pile up. */
+  remove(name: string): void {
+    this.save(this.list().filter((r) => r.name !== name));
+  }
+
   verify(key: string): KeyRecord | undefined {
     const hash = hashKey(key);
     return this.list().find((r) => !r.revokedAt && r.hash === hash);

@@ -50,7 +50,7 @@ function General({ settings: s, update }: SettingsProps) {
       <label className="field">
         <span className="row-title">API Key</span>
         <input type="password" autoComplete="off" value={s.apiKey} onChange={(e) => update({ apiKey: e.target.value })} />
-        <span className="help">Create one on the server with <code>npm run keys -- create yourname</code>. It is stored only in this browser.</span>
+        <span className="help">Saved as you type. The flash disk launcher fills it in for you; elsewhere, create one with <code>npm run keys -- create yourname</code>.</span>
       </label>
       <label className="field">
         <span className="row-title">System message</span>

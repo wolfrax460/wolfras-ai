@@ -9,7 +9,7 @@ browser  ->  Fastify backend (the only public part)  ->  llama-server on 127.0.0
 ## Portable (flash disk, Windows)
 
 1. Once, on a PC with Node.js 22+ and internet: run `install-to-flash.bat` and give it the drive letter. The disk must be NTFS or exFAT (NTFS for the Linux sandbox).
-2. On any Windows PC, open **Start Wolfras AI** on the disk. Copy the admin key it prints into Settings → General.
+2. On any Windows PC, open **Start Wolfras AI** on the disk. The app opens by itself, already signed in.
 
 Everything is in `WolfrasAI\` on the disk: app, Node, engine, models, chats, keys and files. The computer provides the processor, RAM, internet, Edge and, if you allowed it, PowerShell.
 

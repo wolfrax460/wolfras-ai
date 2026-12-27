@@ -2,6 +2,7 @@
 rem Run once on a PC with Node.js 22+ and internet. After that the folder runs from a flash disk.
 setlocal
 cd /d "%~dp0"
+set "QUIET=%~1"
 where node >nul 2>nul || (echo Install Node.js 22 or newer first: https://nodejs.org & pause & exit /b 1)
 call npm run setup || goto failed
 call npm run build || goto failed
@@ -13,6 +14,7 @@ for %%F in (msvcp140.dll vcruntime140.dll vcruntime140_1.dll) do (
 )
 if not exist models mkdir models
 echo.
+if defined QUIET exit /b 0
 echo Done. Put your .gguf model in the "models" folder, then run start-wolfras.bat
 pause
 exit /b 0

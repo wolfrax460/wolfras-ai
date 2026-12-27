@@ -35,16 +35,8 @@ if errorlevel 1 (
   start "" /b "%LLAMA%" --models-dir "%MODELS%" --models-max 1 -c %CTX% --load-mode %LOAD% --host 127.0.0.1 --port 8080
 )
 
-if not exist data\keys.json (
-  echo.
-  echo FIRST START: copy this admin key into Settings, General, API Key.
-  "%NODE%" --env-file-if-exists=.env server\dist\cli.js create admin --admin
-  echo.
-  pause
-)
-
-rem The app's own browser profile keeps your chats in this folder, not on the PC.
-start "" /b cmd /c "ping -n 4 127.0.0.1 >nul & start msedge --user-data-dir="%~dp0data\app-profile" --no-first-run --app=http://127.0.0.1:3000"
+rem The server opens the app window once it is ready, already signed in.
+set "OPEN_APP=true"
 echo Wolfras AI is running. Close this window to stop it.
 "%NODE%" --env-file-if-exists=.env server\dist\index.js
 pause

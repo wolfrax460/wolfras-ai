@@ -2,9 +2,8 @@
 rem Puts a complete, self-contained Wolfras AI on a flash disk: X:\WolfrasAI
 setlocal
 cd /d "%~dp0"
-if not exist server\dist\index.js call make-portable.bat
-if not exist runtime\node.exe call make-portable.bat
-if not exist runtime\node.exe (echo The build did not finish. & pause & exit /b 1)
+rem Always rebuild, so an update is never copied as the old version.
+call make-portable.bat quiet || exit /b 1
 
 set /p "LETTER=Flash disk drive letter (for example E): "
 set "LETTER=%LETTER:~0,1%"
