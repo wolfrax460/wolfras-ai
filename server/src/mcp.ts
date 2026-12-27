@@ -8,10 +8,13 @@ export interface McpTarget {
   token?: string;
 }
 
+/** Tests swap this to reach a local server; the app always uses the guarded pair. */
+export const network = { check: assertAllowedUrl, fetch: safeFetch };
+
 async function withClient<T>(target: McpTarget, run: (client: Client) => Promise<T>): Promise<T> {
-  const url = assertAllowedUrl(target.url);
+  const url = network.check(target.url);
   const transport = new StreamableHTTPClientTransport(url, {
-    fetch: safeFetch,
+    fetch: network.fetch,
     requestInit: target.token ? { headers: { authorization: `Bearer ${target.token}` } } : undefined,
   });
   const client = new Client({ name: 'wolfras-ai', version: '1.0.0' });

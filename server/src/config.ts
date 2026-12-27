@@ -17,6 +17,7 @@ export interface Config {
   queueSize: number;
   queuePerKey: number;
   requestTimeoutMs: number;
+  keepAliveMs: number;
 }
 
 function int(value: string | undefined, fallback: number, min = 1): number {
@@ -44,5 +45,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     queueSize: int(env.QUEUE_SIZE, 8, 0),
     queuePerKey: int(env.QUEUE_PER_KEY, 2),
     requestTimeoutMs: int(env.REQUEST_TIMEOUT_SECONDS, 1800) * 1000,
+    keepAliveMs: int(env.KEEPALIVE_MS, 15_000),
   };
 }

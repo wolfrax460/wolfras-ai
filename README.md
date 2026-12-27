@@ -1,0 +1,132 @@
+# Wolfras AI
+
+A web chat app and a small backend for a local model served by llama.cpp.
+
+```
+browser  ->  Fastify backend (the only public part)  ->  llama-server on 127.0.0.1
+```
+
+## Local setup
+
+You need Node.js 22 or newer and a recent [llama.cpp](https://github.com/ggml-org/llama.cpp/releases).
+
+1. Start llama-server. Its default port is not 8080, so set it.
+
+   Router mode (lets the admin download and switch models). Put your `.gguf` files in one folder:
+
+   ```sh
+   llama-server --host 127.0.0.1 --port 8080 --models-dir ./models --models-max 1 -c 8192
+   ```
+
+   `--models-max 1` matters on a 12 GB machine: the default allows four models in memory.
+
+   Or serve one model only (the Models tab then cannot download or switch):
+
+   ```sh
+   llama-server --host 127.0.0.1 --port 8080 -m ./models/your-qwen.gguf -c 8192
+   ```
+
+2. Install, build and create your keys, from this folder:
+
+   ```sh
+   cp .env.example .env
+   npm run setup
+   npm run build
+   npm run keys -- create admin --admin
+   npm run keys -- create friend
+   npm start
+   ```
+
+3. Open <http://127.0.0.1:3000> and paste a key in Settings, General. Each key is shown once.
+
+```sh
+npm run keys -- list
+npm run keys -- revoke <id>     # takes effect immediately
+```
+
+For development, run `npm run dev` in `server/` and in `web/` (Vite proxies to port 3000).
+
+## Model features
+
+| Feature | Needs |
+| --- | --- |
+| Thinking levels | A chat template with thinking support |
+| Images, PDF as image | A vision model with its `mmproj` file |
+| Voice messages, audio files, transcription | A model with audio input |
+| Tools and MCP | A chat template with tool support |
+
+Unsupported controls are disabled. Without vision, PDFs are sent as text.
+
+Thinking budgets are Off 0, Low 512, Medium 2048, High 4096 and Max unlimited. Thinking counts
+towards `MAX_TOKENS`. To have the model wrap up cleanly when a budget runs out, start llama-server
+with `--reasoning-budget-message "Time to answer."`.
+
+## Cloudflare tunnel
+
+Keep `HOST=127.0.0.1` and set `TRUST_PROXY=true` in `.env`. Tunnel port 3000 only, never 8080.
+
+**Use a named tunnel** (needs a domain on Cloudflare):
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create wolfras
+cloudflared tunnel route dns wolfras chat.example.com
+cloudflared tunnel run --url http://127.0.0.1:3000 wolfras
+```
+
+**Quick tunnels** (`cloudflared tunnel --url http://127.0.0.1:3000`) need no domain, but Cloudflare
+says they do not support server-sent events, so replies will not stream. Use one only for a short test.
+
+Cloudflare closes connections that stay silent for about two minutes. The backend sends keep-alives
+for streaming requests. Use `"stream": true` from API clients, especially on a CPU.
+
+## API
+
+OpenAI-compatible. The model name is always `wolfras-ai`.
+
+```sh
+curl https://chat.example.com/v1/models -H "Authorization: Bearer $KEY"
+
+curl -N https://chat.example.com/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model":"wolfras-ai","stream":true,"messages":[{"role":"user","content":"Hello"}]}'
+```
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="https://chat.example.com/v1", api_key="wai_...")
+```
+
+Notes:
+
+- The Wolfras AI instructions are always first. Your system message is added after them.
+  This controls what is sent, not what a model will do: a determined user may still talk a model out of it.
+- Only known sampling and tool parameters are forwarded. Images and audio must be inline base64.
+- Limits (rate, size, max tokens, queue) are set in `.env`.
+
+## Security
+
+- Only key hashes are stored (`data/keys.json`). Keys and messages are never logged.
+- MCP URLs must resolve to public addresses, including after DNS lookup. Redirects are refused.
+- Model management needs an admin key.
+- The JavaScript tool runs in a sandboxed frame with no network and no access to the page.
+- Tools run without a confirmation prompt. Add only MCP servers you trust.
+- Chats, settings and your API key are stored unencrypted in the browser's IndexedDB.
+
+## Tests
+
+```sh
+npm test            # backend and library tests
+npm run typecheck
+cd web && npm run build && npm run e2e   # browser test, needs Chrome (CHROME_PATH)
+```
+
+The tests use a stand-in for llama-server (`server/test/fake-llama.ts`), not a real model.
+
+## Known gaps
+
+- Conversations stay in one browser. Use Settings, Data to move them.
+- Import reads Wolfras AI files only, not exports from other apps.
+- MCP supports Streamable HTTP servers only (no SSE transport, no OAuth).
+- PDFs are limited to the first 20 pages; recordings to 5 minutes.
+- Only the admin sees real model names (in the picker and manager). Everyone else sees Wolfras AI.

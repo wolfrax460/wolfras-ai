@@ -136,41 +136,73 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     // Validate before queueing, so bad requests never take a slot.
     const body = buildUpstreamBody(req.body, config, null);
 
-    let release: () => void;
-    try {
-      release = await queue.acquire(req.key!.id, gone.signal);
-    } catch (error) {
-      if (error instanceof QueueFullError) return fail(reply.header('retry-after', 5), 429, error.message);
-      return reply;
-    }
-
+    let release = () => {};
     const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(config.requestTimeoutMs)]);
-    try {
-      const model = await llama.activeModel();
-      if (model) body.model = model;
-      const upstream = await llama.fetch('/v1/chat/completions', { method: 'POST', body: JSON.stringify(body), signal });
 
-      if (!upstream.ok) {
-        release();
-        const { status, message } = publicError(upstream.status, await upstream.json().catch(() => null));
-        return fail(reply, status, message);
+    // Queueing plus the wait for llama-server's first byte. Failures come back as values.
+    const connect = async (): Promise<{ upstream: Response } | { status: number; message: string }> => {
+      try {
+        release = await queue.acquire(req.key!.id, gone.signal);
+      } catch (error) {
+        return { status: 429, message: error instanceof QueueFullError ? error.message : 'Cancelled' };
       }
-      if (!body.stream || !upstream.body) {
-        const data = await upstream.json();
-        release();
-        return publicResponse(data);
+      try {
+        const model = await llama.activeModel();
+        if (model) body.model = model;
+        const upstream = await llama.fetch('/v1/chat/completions', { method: 'POST', body: JSON.stringify(body), signal });
+        if (upstream.ok) return { upstream };
+        return publicError(upstream.status, await upstream.json().catch(() => null));
+      } catch {
+        return { status: 503, message: 'Server is not running or unreachable' };
       }
-      const stream = Readable.from(rewriteStream(upstream.body));
-      stream.once('close', release);
-      stream.once('error', release);
+    };
+
+    const sendStream = (stream: Readable) => {
+      stream.once('close', () => release());
+      stream.once('error', () => release());
       reply.header('content-type', 'text/event-stream; charset=utf-8');
       reply.header('cache-control', 'no-cache, no-transform');
       reply.header('x-accel-buffering', 'no');
       return reply.send(stream);
-    } catch {
+    };
+
+    const pending = connect();
+    let timer: NodeJS.Timeout | undefined;
+    const tick = () => new Promise<null>((resolve) => (timer = setTimeout(resolve, config.keepAliveMs, null)));
+    let outcome = await (body.stream ? Promise.race([pending, tick()]) : pending);
+    clearTimeout(timer);
+
+    if (!outcome) {
+      // Still waiting: start the stream and send comments, so proxies do not drop an idle connection.
+      return sendStream(
+        Readable.from(
+          (async function* () {
+            let late: Awaited<typeof pending> | null = null;
+            while (!late) {
+              yield ': waiting\n\n';
+              late = await Promise.race([pending, tick()]);
+              clearTimeout(timer);
+            }
+            if ('upstream' in late) yield* rewriteStream(late.upstream.body!);
+            else yield `data: ${JSON.stringify({ error: { message: late.message } })}\n\n`;
+          })(),
+        ),
+      );
+    }
+
+    if (!('upstream' in outcome)) {
       release();
       if (gone.signal.aborted) return reply;
-      return fail(reply, 503, 'Server is not running or unreachable');
+      if (outcome.status === 429) reply.header('retry-after', 5);
+      return fail(reply, outcome.status, outcome.message);
+    }
+    if (body.stream) return sendStream(Readable.from(rewriteStream(outcome.upstream.body!)));
+    try {
+      return publicResponse(await outcome.upstream.json());
+    } catch {
+      return fail(reply, 502, 'The model could not process this request.');
+    } finally {
+      release();
     }
   });
 

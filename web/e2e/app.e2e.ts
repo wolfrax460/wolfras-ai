@@ -1,0 +1,337 @@
+/**
+ * Drives the built app in a real browser against the real backend and a fake llama-server.
+ * Run: npm run build (in web/), then npm run e2e. Needs Chrome; set CHROME_PATH if it is elsewhere.
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Page } from 'playwright-core';
+import { buildApp } from '../../server/src/app.js';
+import { loadConfig } from '../../server/src/config.js';
+import { KeyStore } from '../../server/src/keys.js';
+import { startFake } from '../../server/test/fake-llama.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'wai-e2e-'));
+const shots = process.env.SHOTS || join(dir, 'shots');
+mkdirSync(shots, { recursive: true });
+const keys = new KeyStore(dir);
+const admin = keys.create('admin', true).key;
+const user = keys.create('user').key;
+
+const fake = await startFake({ router: true, vision: true, audio: true, delayMs: 5 });
+const config = loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, RATE_LIMIT_PER_MINUTE: '10000' });
+const app = buildApp(config, () => {});
+const url = await app.listen({ host: '127.0.0.1', port: 0 });
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--no-sandbox'],
+});
+
+const problems: string[] = [];
+function watch(page: Page) {
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text());
+  });
+  page.on('dialog', (d) => void d.accept());
+}
+
+const step = async (name: string, run: () => Promise<void>) => {
+  try {
+    await run();
+    console.log(`ok    ${name}`);
+  } catch (error) {
+    console.log(`FAIL  ${name}: ${(error as Error).message.split('\n').slice(0, 4).join(' | ')}`);
+    process.exitCode = 1;
+  }
+};
+
+const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, permissions: ['microphone'], acceptDownloads: true });
+const page = await context.newPage();
+page.setDefaultTimeout(8000);
+watch(page);
+
+const reply = () => page.locator('.reply').last();
+const chats = fake.requests;
+const lastChat = () => chats.filter((r) => r.path === '/v1/chat/completions').at(-1)!.body;
+const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
+const ask = async (text: string) => {
+  seen = chatCount();
+  await box().fill(text);
+  await box().press('Enter');
+};
+const chatCount = () => chats.filter((r) => r.path === '/v1/chat/completions').length;
+let seen = 0;
+/** Waits until a new request reached the model and the reply finished. */
+const done = async () => {
+  for (let i = 0; chatCount() <= seen; i++) {
+    assert.ok(i < 300, 'no request reached the model');
+    await page.waitForTimeout(20);
+  }
+  await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached' });
+  await page.waitForTimeout(250); // tool rounds and saving
+  await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached' });
+  seen = chatCount();
+};
+const settings = async (tab: string) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: tab }).click();
+};
+const close = () => page.getByRole('button', { name: 'Close settings' }).click();
+const toggle = (name: string) => page.getByRole('switch', { name, exact: true }).click();
+
+await step('asks for an API key, then connects', async () => {
+  await page.goto(url);
+  await page.getByText('Hello there').waitFor();
+  await page.getByText('API key needed').waitFor();
+  await page.screenshot({ path: join(shots, 'welcome.png') });
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.locator('input[type=password]').fill(admin);
+  await close();
+  await page.getByText('API key needed').waitFor({ state: 'detached' });
+});
+
+await step('streams a sanitized Markdown reply with stats and thoughts', async () => {
+  await ask('hello world');
+  await reply().locator('.code').waitFor();
+  await done();
+  assert.equal(await reply().locator('img').count(), 0);
+  assert.ok(await reply().locator('.hljs-keyword').count());
+  await reply().getByText('12.5 t/s').waitFor();
+  await reply().getByRole('button', { name: 'Thought process' }).click();
+  await reply().getByText('Thinking about it.').waitFor();
+  assert.equal(lastChat().reasoning_budget_tokens, -1);
+  assert.doesNotMatch(await page.content(), /Secret-Qwen-GGUF(?![^<]*<\/option>)/);
+  await page.screenshot({ path: join(shots, 'chat.png') });
+});
+
+await step('thinking menu changes the request', async () => {
+  await page.getByRole('button', { name: 'Max' }).click();
+  await page.getByRole('menuitemradio', { name: /Low/ }).click();
+  await ask('second');
+  await done();
+  assert.equal(lastChat().reasoning_budget_tokens, 512);
+});
+
+await step('edit and regenerate keep earlier versions', async () => {
+  seen = chatCount();
+  await page.getByRole('button', { name: 'Regenerate' }).last().click();
+  await done();
+  await reply().getByText('2/2').waitFor();
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  await page.getByRole('textbox', { name: 'Edit message' }).fill('changed question');
+  seen = chatCount();
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click();
+  await done();
+  await reply().getByText('You said: changed question').waitFor();
+  await page.getByRole('button', { name: 'Previous version' }).first().click();
+  await page.locator('.bubble', { hasText: 'hello world' }).waitFor();
+});
+
+await step('stop ends a reply', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('long '.repeat(400));
+  await reply().getByText('Hello from').waitFor();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await reply().getByText('Stopped.').waitFor();
+});
+
+await step('browser tools run, and JavaScript is isolated', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('what time is it');
+  await done();
+  await reply().getByRole('button', { name: 'Used current_time' }).waitFor();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('use javascript');
+  await done();
+  const result = lastChat().messages.at(-1);
+  assert.equal(result.role, 'tool');
+  assert.match(result.content, /=> 42/);
+  assert.match(result.content, /null/); // opaque origin
+});
+
+await step('rename, search, export and delete conversations', async () => {
+  const row = page.locator('.sidebar li', { hasText: 'use javascript' });
+  await row.hover();
+  await row.getByRole('button', { name: /Options/ }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('textbox', { name: 'Conversation name' }).fill('Renamed chat');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search conversations' }).fill('renamed');
+  assert.equal(await page.locator('.sidebar li').count(), 1);
+  await page.getByRole('textbox', { name: 'Search conversations' }).press('Escape');
+  const renamed = page.locator('.sidebar li', { hasText: 'Renamed chat' });
+  await renamed.hover();
+  await renamed.getByRole('button', { name: /Options/ }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Export' }).click();
+  const file = join(dir, 'one.jsonl');
+  await (await download).saveAs(file);
+  await renamed.hover();
+  await renamed.getByRole('button', { name: /Options/ }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await renamed.waitFor({ state: 'detached' });
+  await settings('Data');
+  await page.getByTestId('import-input').setInputFiles(file);
+  await page.getByText('Imported 1 conversation').waitFor();
+  await close();
+  await renamed.waitFor();
+});
+
+await step('system message, custom JSON and send-on-Enter', async () => {
+  await settings('General');
+  await page.locator('.modal textarea').fill('Be brief.');
+  await toggle('Send message on Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Developer' }).click();
+  await page.locator('.modal textarea').first().fill('{"temperature": 0.1');
+  await page.getByText('Not saved').waitFor();
+  await page.locator('.modal textarea').first().fill('{"temperature": 0.1}');
+  await page.locator('.modal textarea').nth(1).fill('.welcome h1 { letter-spacing: 3px; }');
+  await toggle('Pre-fill KV cache after each response');
+  await close();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  assert.equal(await page.locator('.welcome h1').evaluate((e) => getComputedStyle(e).letterSpacing), '3px');
+  await box().fill('line one');
+  await box().press('Enter');
+  assert.equal(await box().inputValue(), 'line one\n');
+  seen = chatCount();
+  await box().press('Control+Enter');
+  await done();
+  await page.waitForTimeout(400);
+  const bodies = chats.filter((r) => r.path === '/v1/chat/completions').slice(-2).map((r) => r.body);
+  assert.match(bodies[0].messages[0].content, /^You are Wolfras AI\.[\s\S]*Be brief\.$/);
+  assert.equal(bodies[0].temperature, 0.1);
+  assert.equal(bodies[1].max_tokens, 0);
+});
+
+await step('LLM titles and tabs', async () => {
+  await settings('Chat');
+  await page.getByRole('radio', { name: 'Generate title with LLM' }).check();
+  await toggle('Conversation tabs');
+  await close();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await box().fill('give me a title');
+  await box().press('Control+Enter');
+  await page.locator('.sidebar li', { hasText: 'A short title' }).waitFor();
+  await page.getByRole('tab', { name: 'A short title' }).waitFor();
+});
+
+await step('attaches text, image, PDF and audio', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 20;
+    return c.toDataURL().split(',')[1]!;
+  });
+  const wav = Buffer.alloc(44 + 3200);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + 3200, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(3200, 40);
+  const pdfPage = await context.newPage();
+  await pdfPage.setContent('<p>Quarterly PDF words</p>');
+  const pdf = await pdfPage.pdf();
+  await pdfPage.close();
+  await page.getByTestId('file-input').setInputFiles([
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('secret sauce') },
+    { name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+    { name: 'doc.pdf', mimeType: 'application/pdf', buffer: pdf },
+    { name: 'sound.wav', mimeType: 'audio/wav', buffer: wav },
+  ]);
+  await page.locator('.attachment').nth(3).waitFor();
+  await box().fill('read these');
+  seen = chatCount();
+  await box().press('Control+Enter');
+  await done();
+  await page.locator('.voice .help').waitFor();
+  const parts = lastChat().messages.find((m: any) => Array.isArray(m.content) && m.content.some((p: any) => p.text === 'read these'));
+  const sent = JSON.stringify(parts ?? chats.map((r) => r.body));
+  assert.match(sent, /secret sauce/);
+  assert.equal((sent.match(/"image_url":\{/g) ?? []).length, 2);
+  assert.match(sent, /input_audio/);
+});
+
+await step('records a voice message', async () => {
+  await page.getByRole('button', { name: 'Record voice message' }).click();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: join(shots, 'recording.png') });
+  await page.getByRole('button', { name: 'Finish recording' }).click();
+  await page.locator('.attachment .voice').waitFor();
+  await page.getByRole('button', { name: 'Remove Voice message' }).click();
+});
+
+await step('admin manages models; names follow the setting', async () => {
+  await settings('Models');
+  await page.locator('.model', { hasText: 'Secret-Qwen' }).getByText('in use').waitFor();
+  await page.screenshot({ path: join(shots, 'models.png') });
+  await page.getByRole('dialog').locator('select').selectOption('raw');
+  await page.locator('.model', { hasText: 'Qwen/Secret-Qwen-GGUF:Q4_K_M' }).first().waitFor();
+  await page.locator('.model', { hasText: 'gemma' }).first().getByRole('button', { name: 'Use' }).click();
+  await page.waitForTimeout(300);
+  assert.ok(chats.some((r) => r.path === '/models/load' && r.body.model.includes('gemma')));
+  await close();
+});
+
+await step('settings search, themes and persistence', async () => {
+  await settings('General');
+  await page.getByRole('textbox', { name: 'Search settings' }).fill('echo');
+  await page.getByText('Echo cancellation').waitFor();
+  await page.screenshot({ path: join(shots, 'voice.png') });
+  await page.getByRole('textbox', { name: 'Search settings' }).fill('');
+  await page.getByRole('dialog').getByRole('button', { name: 'General' }).click();
+  await page.getByRole('radio', { name: 'light' }).click();
+  await page.screenshot({ path: join(shots, 'light.png') });
+  await close();
+  await page.reload();
+  await page.getByText('Hello there').waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  assert.ok((await page.locator('.sidebar li').count()) > 3);
+});
+
+await step('a normal user sees only Wolfras AI', async () => {
+  await settings('General');
+  await page.locator('input[type=password]').fill(user);
+  await page.waitForTimeout(900);
+  await page.getByRole('dialog').getByRole('button', { name: 'Models' }).click();
+  await page.getByText('Signed-in users see one model').waitFor();
+  await close();
+  assert.equal(await page.getByRole('combobox', { name: 'Model' }).count(), 0);
+});
+
+await step('delete all data', async () => {
+  await settings('Data');
+  await page.getByRole('button', { name: 'Delete all' }).click();
+  await page.getByText('API key needed').waitFor();
+  assert.equal(await page.locator('.sidebar li').count(), 0);
+});
+
+await step('fits a phone screen', async () => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 375));
+  await page.screenshot({ path: join(shots, 'phone.png') });
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('dialog').waitFor();
+  await page.screenshot({ path: join(shots, 'phone-settings.png') });
+  await close();
+});
+
+await step('shows the banner when the server is down, and Retry recovers', async () => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.route('**/api/health', (r) => r.fulfill({ json: { ok: true, upstream: false } }));
+  await page.reload();
+  await page.getByText('Server unavailable').waitFor();
+  await page.screenshot({ path: join(shots, 'down.png') });
+  await page.unroute('**/api/health');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.getByText('Server unavailable').waitFor({ state: 'detached' });
+});
+
+await step('no page errors', async () => assert.deepEqual(problems, []));
+
+await browser.close();
+await app.close();
+fake.server.close();
+if (!process.env.SHOTS) rmSync(dir, { recursive: true, force: true });

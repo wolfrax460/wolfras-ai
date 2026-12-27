@@ -136,6 +136,15 @@ describe('gateway', () => {
     expect(res.statusCode).toBe(413);
   });
 
+  it('keeps a slow stream alive and then delivers it', async () => {
+    const slow = buildApp(loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, KEEPALIVE_MS: '1' }), () => {});
+    const res = await slow.inject({ method: 'POST', url: '/v1/chat/completions', headers: { authorization: `Bearer ${user}` }, payload: { stream: true, messages: [{ role: 'user', content: 'hi' }] } });
+    expect(res.body.startsWith(': waiting')).toBe(true);
+    expect(res.body).toContain('data: [DONE]');
+    expect(res.body).not.toMatch(/secret/i);
+    await slow.close();
+  });
+
   it('reports 503 when llama-server is down', async () => {
     const down = buildApp(loadConfig({ DATA_DIR: dir, LLAMA_URL: 'http://127.0.0.1:1' }), () => {});
     const health = await down.inject({ method: 'GET', url: '/api/health' });

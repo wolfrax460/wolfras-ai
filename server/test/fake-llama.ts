@@ -64,7 +64,9 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
       if (text.includes('overflow')) return json({ error: { message: 'exceeds the available context size /secret' } }, 400);
       const base = { id: 'x', object: 'chat.completion', created: 1, model: models[0]!.id, system_fingerprint: 'secret-build' };
       const timings = { prompt_n: 5, predicted_n: 7, predicted_per_second: 12.5 };
-      const wantsTool = body.tools?.length && last.role === 'user' && text.includes('time');
+      const toolName = text.includes('javascript') ? 'run_javascript' : text.includes('what time') ? 'current_time' : null;
+      const wantsTool = body.tools?.length && last.role === 'user' && toolName;
+      const toolArgs = toolName === 'run_javascript' ? JSON.stringify({ code: 'console.log(typeof fetch, location.origin); 6 * 7' }) : '{}';
       const reply =
         last.role === 'tool'
           ? `The tool said: ${last.content}`
@@ -78,8 +80,8 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
         res.write(`data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
       send({ reasoning_content: 'Thinking about it.' });
       if (wantsTool) {
-        send({ tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'current_time', arguments: '' } }] });
-        send({ tool_calls: [{ index: 0, function: { arguments: '{}' } }] });
+        send({ tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: toolName, arguments: '' } }] });
+        send({ tool_calls: [{ index: 0, function: { arguments: toolArgs } }] });
         send({}, 'tool_calls', { timings });
       } else {
         for (const piece of reply.match(/[\s\S]{1,8}/g)!) {
