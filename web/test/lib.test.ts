@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { liveLabel, segmentsOf, summary } from '../src/lib/activity';
 import { applyChunk, type Draft } from '../src/lib/api';
 import { boostQuietSpeech, encodeWav } from '../src/lib/audio';
 import { exportArchive, fromJsonl, importFiles, toJsonl } from '../src/lib/data';
@@ -100,5 +101,23 @@ describe('storage, export and import', () => {
   it('refuses files that are not conversations', () => {
     expect(() => fromJsonl('{"a":1}')).toThrow();
     expect(() => fromJsonl(toJsonl(conversation, [{ ...tree[0]!, role: 'system' as never }]))).toThrow();
+  });
+});
+
+describe('status line', () => {
+  const call = { id: 't', type: 'function' as const, function: { name: 'run_javascript', arguments: '{}' } };
+  const asked = msg('m2', 'm1', 'assistant', { content: '', reasoning: 'hm', thoughtMs: 12_000, toolCalls: [call] });
+  const result = msg('m3', 'm2', 'tool', { content: '42', toolCallId: 't' });
+
+  it('names the current step', () => {
+    expect(liveLabel([])).toBe('Processing your message');
+    expect(liveLabel([asked])).toBe('Running code');
+    expect(liveLabel([asked, result])).toBe('Reading the result');
+    expect(liveLabel([msg('m4', 'm3', 'assistant', { content: 'x' })])).toBe('Writing the answer');
+  });
+  it('groups work between answer text and summarizes it', () => {
+    const segments = segmentsOf([asked, result, msg('m4', 'm3', 'assistant', { content: 'done' })]);
+    expect(segments.map((s) => s.kind)).toEqual(['steps', 'text']);
+    expect(segments[0]!.kind === 'steps' && summary(segments[0]!.steps)).toBe('Thought for 12s, ran code');
   });
 });

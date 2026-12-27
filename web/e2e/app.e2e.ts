@@ -100,7 +100,7 @@ await step('streams a sanitized Markdown reply with stats and thoughts', async (
   assert.equal(await reply().locator('img').count(), 0);
   assert.ok(await reply().locator('.hljs-keyword').count());
   await reply().getByText('12.5 t/s').waitFor();
-  await reply().getByRole('button', { name: 'Thought process' }).click();
+  await reply().getByRole('button', { name: /^Thought/ }).click();
   await reply().getByText('Thinking about it.').waitFor();
   assert.equal(lastChat().reasoning_budget_tokens, -1);
   assert.doesNotMatch(await page.content(), /Secret-Qwen-GGUF(?![^<]*<\/option>)/);
@@ -130,6 +130,18 @@ await step('edit and regenerate keep earlier versions', async () => {
   await page.locator('.bubble', { hasText: 'hello world' }).waitFor();
 });
 
+await step('shows a live status line with a timer', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('long '.repeat(1500));
+  const status = reply().locator('.activity', { has: page.locator('.spinner') });
+  await status.getByText('Writing the answer').waitFor();
+  await status.locator('.elapsed', { hasText: /[2-9]s/ }).waitFor();
+  await page.screenshot({ path: join(shots, 'working.png') });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await status.waitFor({ state: 'detached' });
+  seen = chatCount();
+});
+
 await step('stop ends a reply', async () => {
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('long '.repeat(400));
@@ -142,7 +154,7 @@ await step('browser tools run, and JavaScript is isolated', async () => {
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('what time is it');
   await done();
-  await reply().getByRole('button', { name: 'Used current_time' }).waitFor();
+  await reply().getByRole('button', { name: /checked the time/ }).waitFor();
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('use javascript');
   await done();

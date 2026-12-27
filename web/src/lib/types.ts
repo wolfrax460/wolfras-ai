@@ -79,6 +79,8 @@ export interface Message {
   attachments?: Attachment[];
   timings?: Timings;
   note?: string;
+  /** How long the model spent thinking before it answered. */
+  thoughtMs?: number;
   createdAt: number;
 }
 

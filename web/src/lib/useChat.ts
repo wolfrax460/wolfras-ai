@@ -23,6 +23,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
   const abort = useRef<AbortController | null>(null);
   const prefill = useRef<AbortController | null>(null);
   const busy = useRef(false);
+  const [startedAt, setStartedAt] = useState(0);
   const currentId = useRef<string | null>(null);
 
   const refresh = useCallback(async () => setConversations(await db.listConversations()), []);
@@ -66,6 +67,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
         createdAt: Math.max(Date.now(), parent.createdAt + 1),
       });
       const publish = () => setLive({ conversationId: conversation.id, messages: produced.map((m) => ({ ...m })) });
+      publish();
       const keep = (m: Message) => {
         produced.push(m);
         parent = m;
@@ -101,7 +103,9 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
           keep(reply);
           publish();
           const draft: Draft = { content: '', reasoning: '', toolCalls: [], finish: null };
+          const began = Date.now();
           const sync = () => {
+            if (draft.reasoning && !reply.thoughtMs && (draft.content || draft.toolCalls.length)) reply.thoughtMs = Date.now() - began;
             reply.content = draft.content;
             reply.reasoning = draft.reasoning || undefined;
             reply.toolCalls = draft.toolCalls.length ? draft.toolCalls.filter(Boolean) : undefined;
@@ -123,6 +127,8 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
             });
           } finally {
             sync();
+            // Stopped, or the reply was thoughts only.
+            if (draft.reasoning) reply.thoughtMs ??= Date.now() - began;
           }
           publish();
           if (draft.finish === 'length') reply.note = 'Stopped at the token limit.';
@@ -193,6 +199,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
     if (busy.current) return false;
     busy.current = true;
     prefill.current?.abort();
+    setStartedAt(Date.now());
     setError('');
     return true;
   }, []);
@@ -277,7 +284,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
   const visible = live && live.conversationId === current?.id ? [...path, ...live.messages] : path;
 
   return {
-    conversations, current, messages, visible, error, generating: !!live,
+    conversations, current, messages, visible, error, startedAt, generating: !!live,
     generatingHere: !!live && live.conversationId === current?.id,
     open, reload, send, regenerate, edit, showBranch, rename, remove,
     stop: () => abort.current?.abort(),
