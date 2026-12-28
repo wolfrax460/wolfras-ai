@@ -271,6 +271,7 @@ export function App({ initial }: { initial: Settings }) {
         update({ externalModel: id.includes('::') ? id : '' });
         if (id && !id.includes('::')) void api.modelAction(key, 'load', id).then(connect, connect);
       }}
+      onAddApi={info?.admin ? () => openSettings('Models') : undefined}
       onThinking={(thinking) => update({ thinking })}
       onSend={(text, files) => {
         follow.current = true;
@@ -428,6 +429,7 @@ export function App({ initial }: { initial: Settings }) {
             { label: 'Open the terminal view', run: () => openLive('Terminal') },
             { label: 'Open the browser view', run: () => openLive('Browser') },
             { label: 'Manage models', run: () => openSettings('Models') },
+            { label: 'Add an external API key', run: () => openSettings('Models') },
             { label: 'Tools and MCP servers', run: () => openSettings('MCP') },
             { label: 'Open settings', run: () => openSettings('General') },
             ...chat.conversations.map((c) => ({ label: `Chat: ${c.title}`, run: () => openChat(c.id) })),

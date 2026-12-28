@@ -10,7 +10,7 @@ import { Workspace } from '../src/agent/workspace.js';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { KeyStore } from '../src/keys.js';
-import { ProviderStore } from '../src/providers.js';
+import { adjustFor, ProviderStore } from '../src/providers.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'wai-agent-'));
 const keys = new KeyStore(dir);
@@ -143,5 +143,28 @@ describe('what the model is told', () => {
     expect(text).toContain('You have internet access');
     expect(text).toContain('You have no shell here');
     expect(text).not.toContain('inside a sandbox)');
+  });
+});
+
+describe('provider differences', () => {
+  const body = { model: 'm', max_tokens: 100, temperature: 0.5, top_p: 0.9 };
+  it('sends each one only what it accepts', () => {
+    expect(adjustFor('https://api.anthropic.com/v1', body)).toEqual({ model: 'm', max_tokens: 100 });
+    expect(adjustFor('https://api.openai.com/v1', body)).toEqual({ model: 'm', max_completion_tokens: 100, temperature: 0.5, top_p: 0.9 });
+    expect(adjustFor('https://openrouter.ai/api/v1', body)).toEqual(body);
+  });
+  it("lists Anthropic's models with its own sign-in headers", async () => {
+    let sent: Record<string, string> = {};
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      sent = init.headers as Record<string, string>;
+      return Response.json({ data: [{ id: 'claude-x' }] });
+    }) as typeof fetch;
+    const added = await new ProviderStore(mkdtempSync(join(tmpdir(), 'wai-prov-'))).add(
+      { name: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', apiKey: 'k' },
+      fetcher,
+    );
+    expect(sent['x-api-key']).toBe('k');
+    expect(sent['anthropic-version']).toBeDefined();
+    expect(added.models).toEqual(['claude-x']);
   });
 });

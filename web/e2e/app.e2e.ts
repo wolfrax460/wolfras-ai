@@ -298,6 +298,21 @@ await step('queue, live view, command search, undo and advanced panel', async ()
   await page.keyboard.press('Escape');
 });
 
+await step('an API key can be added from the model picker', async () => {
+  await page.getByRole('combobox', { name: 'Model' }).selectOption('+api');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'External APIs' }).waitFor();
+  await dialog.getByLabel('Provider name').fill('mine');
+  await dialog.getByLabel('Base URL').fill(`${outside.url}/v1`);
+  await dialog.getByLabel('Provider API key').fill('sk-mine');
+  await dialog.getByLabel('Models (optional)').fill('tiny-model');
+  await dialog.getByRole('button', { name: 'Add provider' }).click();
+  await dialog.locator('.model', { hasText: 'mine' }).waitFor();
+  await page.screenshot({ path: join(shots, 'api-key.png') });
+  await close();
+  await page.getByRole('combobox', { name: 'Model' }).locator('option', { hasText: 'tiny-model' }).waitFor({ state: 'attached' });
+});
+
 await step('rename, search, export and delete conversations', async () => {
   const row = page.locator('.sidebar li', { hasText: 'use javascript' });
   await row.hover();

@@ -12,6 +12,29 @@ export interface Provider {
 
 export const SEPARATOR = '::';
 
+const host = (baseUrl: string) => new URL(baseUrl).hostname;
+
+/** Listing models on Anthropic is its own API, which signs in differently from the OpenAI-style chat. */
+export const listHeaders = (baseUrl: string, apiKey: string): Record<string, string> =>
+  host(baseUrl) === 'api.anthropic.com'
+    ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+    : { authorization: `Bearer ${apiKey}` };
+
+/** Removes or renames the settings a provider would refuse the whole request over. */
+export function adjustFor(baseUrl: string, body: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...body };
+  if (host(baseUrl) === 'api.anthropic.com') {
+    // Newer Claude models answer 400 to sampling settings.
+    delete out.temperature;
+    delete out.top_p;
+  }
+  if (host(baseUrl) === 'api.openai.com' && out.max_tokens !== undefined) {
+    out.max_completion_tokens = out.max_tokens;
+    delete out.max_tokens;
+  }
+  return out;
+}
+
 export class ProviderStore {
   private readonly file: string;
 
@@ -59,7 +82,7 @@ export class ProviderStore {
     let ids = Array.isArray(models) ? models.filter((m): m is string => typeof m === 'string' && !!m.trim()).map((m) => m.trim()) : [];
     if (!ids.length) {
       // No list given: ask the provider.
-      const res = await fetcher(`${base}/models`, { headers: { authorization: `Bearer ${apiKey.trim()}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      const res = await fetcher(`${base}/models`, { headers: listHeaders(base, apiKey.trim()), signal: AbortSignal.timeout(15_000) }).catch(() => null);
       const data = res?.ok ? ((await res.json().catch(() => null)) as { data?: { id?: string }[] } | null) : null;
       ids = (data?.data ?? []).flatMap((m) => (m.id ? [m.id] : []));
       if (!ids.length) throw new BadRequest('Could not list the models. Check the URL and key, or type the model names yourself.');

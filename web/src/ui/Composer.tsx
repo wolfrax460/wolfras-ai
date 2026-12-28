@@ -20,6 +20,8 @@ interface Props {
   /** Set when the agent tools are available. */
   onMode?: (mode: Settings['permissionMode']) => void;
   onPickModel: (id: string) => void;
+  /** Set for the admin: opens the form for an outside API. */
+  onAddApi?: () => void;
   onThinking: (level: ThinkingLevel) => void;
   onSend: (text: string, attachments: Attachment[]) => Promise<boolean>;
   onStop: () => void;
@@ -202,11 +204,11 @@ export function Composer(props: Props) {
                 <option value="plan">Mode: Plan only</option>
               </select>
             )}
-            {(props.models.length > 0 || props.externalModels.length > 0) && (
+            {(props.models.length > 0 || props.externalModels.length > 0 || props.onAddApi) && (
               <select
                 className="model-picker" aria-label="Model"
                 value={props.externalModels.includes(settings.externalModel) ? settings.externalModel : (props.models.find((m) => m.active)?.id ?? '')}
-                onChange={(e) => props.onPickModel(e.target.value)}
+                onChange={(e) => (e.target.value === '+api' ? props.onAddApi?.() : props.onPickModel(e.target.value))}
               >
                 {!props.models.length && <option value="">Wolfras AI (local)</option>}
                 {props.models.map((m) => (
@@ -220,6 +222,7 @@ export function Composer(props: Props) {
                     {props.externalModels.map((id) => <option key={id} value={id}>{id.replace('::', ': ')}</option>)}
                   </optgroup>
                 )}
+                {props.onAddApi && <option value="+api">+ Add API key…</option>}
               </select>
             )}
             <div className="popover-anchor">

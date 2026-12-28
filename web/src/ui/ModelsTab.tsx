@@ -155,7 +155,7 @@ export function ModelsTab(props: SettingsProps) {
       <Row title="Show model modalities & capabilities in models selector" help="Show the vision, audio, reasoning and tools icons on model rows.">
         <Toggle label="Show model capabilities" checked={s.showCapabilities} onChange={(v) => update({ showCapabilities: v })} />
       </Row>
-      {props.admin ? <><Manager {...props} /><Providers {...props} /></> : <p className="help">Signed-in users see one model, Wolfras AI. Enter the admin key in General to manage models.</p>}
+      {props.admin ? <><Providers {...props} /><Manager {...props} /></> : <p className="help">Signed-in users see one model, Wolfras AI. Enter the admin key in General to manage models.</p>}
     </>
   );
 }

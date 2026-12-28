@@ -9,7 +9,7 @@ import type { Config } from './config.js';
 import { KeyStore, type KeyRecord } from './keys.js';
 import { QueueFullError, RateLimiter, RequestQueue } from './limits.js';
 import { Llama, ModelLoading } from './llama.js';
-import { ProviderStore } from './providers.js';
+import { adjustFor, ProviderStore } from './providers.js';
 import { callTool, listTools, readTarget } from './mcp.js';
 import { BlockedUrl } from './safefetch.js';
 import { systemStats } from './system.js';
@@ -154,7 +154,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       if (!outside) return fail(reply, 400, 'That outside model is not set up.');
     }
     const name = outside ? String(asked) : PUBLIC_MODEL;
-    const body = outside ? buildExternalBody(req.body, config, outside.model) : buildUpstreamBody(req.body, config, null);
+    const body = outside ? adjustFor(outside.provider.baseUrl, buildExternalBody(req.body, config, outside.model)) : buildUpstreamBody(req.body, config, null);
 
     let release = () => {};
     const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(config.requestTimeoutMs)]);

@@ -66,6 +66,11 @@ Press **Folder** by the message box and paste a full path, such as `D:\projects\
 
 Settings → Models → External APIs. Any OpenAI-compatible HTTPS API. Keys are stored as plain text in `data/providers.json`: if you lose the flash disk, revoke them at the provider.
 
+Add one from the model picker under the message box ("+ Add API key…") or in Settings, Models. Pick a preset or type any OpenAI-compatible base URL, paste your key, and press **Add provider**. Leave "Models" empty to ask the provider for its list.
+
+Anthropic is reached through its OpenAI-compatible endpoint, which Anthropic describes as meant for testing and comparing rather than production. Sampling settings are not sent to it. An API key is billed separately from a chat subscription.
+
+
 ## Local setup
 
 You need Node.js 22 or newer and a recent [llama.cpp](https://github.com/ggml-org/llama.cpp/releases).
