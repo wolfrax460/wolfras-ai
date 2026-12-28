@@ -1,0 +1,30 @@
+name: repro
+on:
+  push:
+    branches: [ci-repro]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm run setup
+      - run: npm run build
+      - shell: cmd
+        run: |
+          node scripts/install.mjs pc
+          echo EXIT %ERRORLEVEL%
+          dir "%WOLFRAS_DEST%"
+        env:
+          WOLFRAS_DEST: D:\WolfrasAI
+          WOLFRAS_MODELS: ''
+          WOLFRAS_SHELLS: 'no'
