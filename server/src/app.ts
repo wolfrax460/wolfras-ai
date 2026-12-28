@@ -8,7 +8,7 @@ import { BadRequest, buildExternalBody, buildUpstreamBody, PUBLIC_MODEL, publicE
 import type { Config } from './config.js';
 import { KeyStore, type KeyRecord } from './keys.js';
 import { QueueFullError, RateLimiter, RequestQueue } from './limits.js';
-import { Llama } from './llama.js';
+import { Llama, ModelLoading } from './llama.js';
 import { ProviderStore } from './providers.js';
 import { callTool, listTools, readTarget } from './mcp.js';
 import { BlockedUrl } from './safefetch.js';
@@ -131,7 +131,8 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     const base = { model: PUBLIC_MODEL, admin, maxTokens: config.maxTokens, maxBodyBytes: config.maxBodyBytes, externalModels, agent: admin && config.agentEnabled };
     try {
       return { ...base, capabilities: await llama.capabilities() };
-    } catch {
+    } catch (error) {
+      if (error instanceof ModelLoading) return { ...base, capabilities: null, loading: true };
       // With an outside model available the app is still usable without llama-server.
       if (externalModels.length) return { ...base, capabilities: null };
       return fail(reply, 503, 'Server is not running or unreachable');

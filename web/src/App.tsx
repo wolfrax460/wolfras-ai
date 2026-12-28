@@ -2,14 +2,14 @@ import { AlertTriangle, ArrowDown, KeyRound, Menu, RefreshCw, X } from 'lucide-r
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as api from './lib/api';
 import { storeSettings } from './lib/db';
-import type { ModelEntry, ServerInfo, Settings } from './lib/types';
+import type { Attachment, ModelEntry, ServerInfo, Settings } from './lib/types';
 import { useChat } from './lib/useChat';
 import { Composer } from './ui/Composer';
 import { Messages } from './ui/Messages';
 import { SettingsModal } from './ui/Settings';
 import { Sidebar } from './ui/Sidebar';
 
-type Status = 'checking' | 'ok' | 'down' | 'unauthorized';
+type Status = 'checking' | 'ok' | 'loading' | 'down' | 'unauthorized';
 
 const OUTSIDE_CAPS = { vision: true, audio: false, reasoning: false, tools: true, contextSize: null };
 
@@ -46,7 +46,7 @@ export function App({ initial }: { initial: Settings }) {
       setInfo(next);
       // Without the local model, only an outside model can answer.
       const outside = next.externalModels.includes(external.current);
-      setStatus(up || outside ? 'ok' : 'down');
+      setStatus(next.loading && !outside ? 'loading' : up || outside ? 'ok' : 'down');
       if (!up && !outside) setStatusText('The local model is not running. Start it, or pick an outside model.');
       // The model list needs llama-server.
       setModels(next.admin && up ? (await api.listModels(key)).models : []);
@@ -83,6 +83,13 @@ export function App({ initial }: { initial: Settings }) {
     void connect();
   }, [settings.externalModel, connect]);
 
+  // Ask again every few seconds until the model is in memory.
+  useEffect(() => {
+    if (status !== 'loading') return;
+    const timer = setInterval(() => void connect(), 3000);
+    return () => clearInterval(timer);
+  }, [status, connect]);
+
   // Outside models are assumed to see images and call tools; their thinking is not ours to set.
   const outside = !!info?.externalModels.includes(settings.externalModel);
   const caps = outside ? OUTSIDE_CAPS : (info?.capabilities ?? null);
@@ -111,6 +118,14 @@ export function App({ initial }: { initial: Settings }) {
     setAtBottom(true);
   }, [currentId]);
 
+  // A message written while the model loads waits here, then goes by itself.
+  const [waiting, setWaiting] = useState<{ text: string; files: Attachment[] } | null>(null);
+  useEffect(() => {
+    if (status !== 'ok' || !waiting || chat.generating) return;
+    setWaiting(null);
+    void chat.send(waiting.text, waiting.files);
+  }, [status, waiting, chat]);
+
   const toBottom = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
 
   useLayoutEffect(() => {
@@ -137,7 +152,7 @@ export function App({ initial }: { initial: Settings }) {
       caps={caps}
       externalModels={info?.externalModels ?? []}
       onMode={info?.agent && settings.agentTools && settings.toolsEnabled ? (permissionMode) => update({ permissionMode }) : undefined}
-      ready={status === 'ok'}
+      ready={status === 'ok' || (status === 'loading' && !waiting)}
       generating={chat.generating}
       models={info?.admin ? models : []}
       onPickModel={(id) => {
@@ -147,7 +162,9 @@ export function App({ initial }: { initial: Settings }) {
       onThinking={(thinking) => update({ thinking })}
       onSend={(text, files) => {
         follow.current = true;
-        return chat.send(text, files);
+        if (status !== 'loading') return chat.send(text, files);
+        setWaiting({ text, files });
+        return Promise.resolve(true);
       }}
       onStop={chat.stop}
     />
@@ -160,6 +177,17 @@ export function App({ initial }: { initial: Settings }) {
           <AlertTriangle size={16} />
           <div><strong>Server unavailable</strong><p>{statusText}</p></div>
           <button onClick={() => void connect()}><RefreshCw size={13} /> Retry</button>
+        </div>
+      )}
+      {status === 'loading' && (
+        <div className="banner" role="status">
+          <RefreshCw size={16} />
+          <div>
+            <strong>Loading the model</strong>
+            <p>From a flash disk this can take several minutes. Keep the black window open.</p>
+            {waiting && <p>Will send when ready: {waiting.text || 'your files'}</p>}
+          </div>
+          {waiting && <button onClick={() => setWaiting(null)}><X size={13} /> Cancel</button>}
         </div>
       )}
       {status === 'unauthorized' && (

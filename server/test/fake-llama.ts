@@ -13,6 +13,8 @@ export interface FakeOptions {
   audio?: boolean;
   delayMs?: number;
   port?: number;
+  /** The first model starts unloaded and takes this long to load. */
+  loadMs?: number;
 }
 
 const read = async (req: IncomingMessage) => {
@@ -55,6 +57,11 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
           ? models.map((m) => ({ ...m, architecture: { input_modalities: ['text'] } }))
           : [{ id: models[0]!.id }],
       });
+    }
+    if (path === '/models/load' && options.loadMs && models[0]!.status.value === 'unloaded') {
+      models[0]!.status.value = 'loading';
+      setTimeout(() => (models[0]!.status.value = 'loaded'), options.loadMs);
+      return json({ success: true });
     }
     if (path.startsWith('/models')) return options.router ? json({ success: true }) : json({ error: { message: 'no' } }, 404);
 
@@ -111,6 +118,8 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
     }
     json({ error: { message: 'not found' } }, 404);
   });
+
+  if (options.loadMs) models[0]!.status.value = 'unloaded';
 
   await new Promise<void>((r) => server.listen(options.port ?? 0, '127.0.0.1', r));
   const { port } = server.address() as { port: number };

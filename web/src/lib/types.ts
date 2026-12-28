@@ -114,6 +114,8 @@ export interface ServerInfo {
   capabilities: Capabilities | null;
   externalModels: string[];
   agent: boolean;
+  /** The local model is still being read into memory. */
+  loading?: boolean;
 }
 
 export interface ModelEntry {

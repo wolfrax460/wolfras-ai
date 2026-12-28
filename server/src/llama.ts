@@ -22,7 +22,7 @@ export interface Capabilities {
 
 interface RawModel {
   id: string;
-  status?: { value?: string; progress?: Record<string, { done?: number; total?: number }> };
+  status?: { value?: string; failed?: boolean; progress?: Record<string, { done?: number; total?: number }> };
   architecture?: { input_modalities?: string[] };
 }
 
@@ -32,6 +32,9 @@ interface RawProps {
   modalities?: { vision?: boolean; audio?: boolean };
   default_generation_settings?: { n_ctx?: number };
 }
+
+/** The model is still being read into memory. */
+export class ModelLoading extends Error {}
 
 export class Llama {
   private activeFile: string;
@@ -114,8 +117,23 @@ export class Llama {
     return { router, models };
   }
 
+  /**
+   * In router mode /props would wait until the model has loaded, which takes minutes from a flash disk.
+   * So an unready model only gets its load started, and the caller is told to ask again.
+   */
+  private async readyModel(): Promise<string | null> {
+    const { router, data } = await this.raw();
+    if (!router) return null;
+    const id = this.pick(data);
+    const status = data.find((m) => m.id === id)?.status;
+    if (!id || status?.value === 'loaded' || status?.value === 'sleeping') return id;
+    if (status?.failed) throw new Error('The model failed to load');
+    if (status?.value !== 'loading') await this.manage('POST', '/models/load', { model: id }).catch(() => {});
+    throw new ModelLoading();
+  }
+
   async capabilities(): Promise<Capabilities> {
-    const model = await this.activeModel();
+    const model = await this.readyModel();
     const query = model ? `?model=${encodeURIComponent(model)}` : '';
     const props = await this.json<RawProps>(`/props${query}`, { signal: AbortSignal.timeout(120_000) });
     const template = props.chat_template ?? '';
