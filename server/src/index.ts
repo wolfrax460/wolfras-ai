@@ -3,6 +3,8 @@ import { loadConfig } from './config.js';
 import { KeyStore } from './keys.js';
 import { appUrl, localKey, openApp } from './launch.js';
 
+// Set by the desktop app to run us; programs started from the shell must not inherit it.
+delete process.env.ELECTRON_RUN_AS_NODE;
 const config = loadConfig();
 const llamaHost = new URL(config.llamaUrl).hostname;
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(llamaHost)) {
@@ -23,8 +25,17 @@ try {
 }
 console.log(`Wolfras AI on http://${config.host}:${config.port}`);
 // Only after the port is ours, so a second start cannot sign out the first.
-if (openWindow) openApp(appUrl(config.port, localKey(config.dataDir)), config.dataDir);
+if (openWindow) {
+  const url = appUrl(config.port, localKey(config.dataDir));
+  // The desktop app started us and shows the page in its own window.
+  if (process.send) process.send({ type: 'ready', url });
+  else openApp(url, config.dataDir);
+}
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void app.close().then(() => process.exit(0)));
+const stop = () => void app.close().then(() => process.exit(0));
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, stop);
+if (process.send) {
+  process.on('message', (message) => message === 'quit' && stop());
+  // The window is gone, so nothing should stay behind.
+  process.once('disconnect', stop);
 }

@@ -17,6 +17,7 @@ if not defined LLAMA for /d %%L in (llama-*) do if exist "%%L\llama-server.exe" 
 
 rem Every .gguf in the models folder can be picked in the app.
 set "MODELS=%~dp0models"
+if exist .env for /f "tokens=1,* delims==" %%A in (.env) do if /i "%%A"=="MODELS_DIR" set "MODELS=%%B"
 dir /s /b "%MODELS%\*.gguf" >nul 2>nul || set "MODELS=%~d0\PortableAI\models"
 
 rem Size the context to this computer's memory.

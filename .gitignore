@@ -13,3 +13,6 @@ runtime/
 models/
 *.tsbuildinfo
 wsl/
+
+# Built by the installer
+desktop/node_modules/

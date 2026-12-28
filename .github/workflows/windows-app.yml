@@ -1,0 +1,28 @@
+# Builds the desktop app on real Windows and drives it once.
+name: Windows app
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run setup
+      - run: npm run build
+      - name: Install the app into a scratch folder
+        run: node scripts/install.mjs pc
+        env:
+          WOLFRAS_DEST: ${{ runner.temp }}\WolfrasAI
+          WOLFRAS_MODELS: ''
+          WOLFRAS_SHELLS: 'no'
+      - name: Drive the app
+        run: npm run e2e:desktop --prefix web
+        env:
+          WOLFRAS_APP: ${{ runner.temp }}\WolfrasAI

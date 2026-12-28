@@ -5,6 +5,12 @@ import { loadSettings, storeSettings } from './lib/db';
 import { DEFAULTS } from './lib/settings';
 import './styles.css';
 
+if (window.wolfrasDesktop) {
+  const desktop = window.wolfrasDesktop;
+  window.confirm = (message = '') => desktop.confirm(message);
+  window.alert = (message = '') => desktop.alert(String(message));
+}
+
 let settings = await loadSettings().catch(() => DEFAULTS);
 
 // The launcher passes a key after "#". Keep it, then take it out of the address bar.

@@ -21,6 +21,23 @@ Run it only on computers you are allowed to use.
 
 `start-in-windows-sandbox.bat` runs everything inside Windows Sandbox, with internet. It needs Windows Pro, Enterprise or Education.
 
+## The desktop app
+
+Two copies, one for each place. Both need Node.js 22+ and internet on the PC that builds them.
+
+- **On your computer:** run `install-to-pc.bat`, choose a folder on your SSD, then open **Wolfras AI** from the desktop. Models can stay where they are or be copied in.
+- **On a flash disk:** run `install-to-flash.bat`, then open **Start Wolfras AI** on the flash disk on any Windows computer.
+
+`WolfrasAI.exe` has its own window, starts the engine and server, and stops them when you close it. It is not code-signed, so Windows may warn the first time. To update, run `git pull` and the same installer again: chats, keys, models and settings stay.
+
+The two copies do not sync chats or API keys. Chats made in the older Edge window stay there; `start-wolfras.bat` still opens it.
+
+## Ubuntu and Kali
+
+The AI can run commands in the computer's own WSL Ubuntu and Kali. `setup-wsl.bat` installs them on the drive you choose. Then set `ALLOW_HOST_SHELL=true` in `.env` (the installer asks) and restart.
+
+They are **not sandboxed**: they can read your Windows drives and reach your network, so every command asks first. They live on each computer, not on the flash disk; only the Alpine sandbox travels with it. On a flash disk, WSL mounts the drive for you.
+
 ## The app window
 
 The launcher opens Wolfras AI in its own window.

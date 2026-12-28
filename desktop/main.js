@@ -1,0 +1,198 @@
+/** The Wolfras AI window. It starts the engine and the server, and stops them when it closes. */
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { spawn, spawnSync } = require('node:child_process');
+const { existsSync, mkdirSync, readdirSync, readFileSync } = require('node:fs');
+const { createServer } = require('node:net');
+const { totalmem } = require('node:os');
+const { join, parse, resolve } = require('node:path');
+const { parseEnv } = require('node:util');
+
+// Packed, this file is in <folder>/resources/app. From the source it is in <folder>/desktop.
+const root = [resolve(__dirname, '../..'), resolve(__dirname, '..')].find((d) => existsSync(join(d, 'server', 'dist', 'index.js')));
+const data = join(root ?? __dirname, 'data');
+// Chats and window settings live next to the app, so a flash disk carries them.
+app.setPath('userData', join(data, 'app-window'));
+
+let window = null;
+let server = null;
+let llama = null;
+let origin = '';
+let quitting = false;
+
+const settings = () => {
+  try {
+    return { ...parseEnv(readFileSync(join(root, '.env'), 'utf8')), ...process.env };
+  } catch {
+    return { ...process.env };
+  }
+};
+
+const hasModels = (dir) => {
+  try {
+    return readdirSync(dir, { recursive: true }).some((f) => String(f).toLowerCase().endsWith('.gguf'));
+  } catch {
+    return false;
+  }
+};
+
+function engine() {
+  const name = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+  const builds = readdirSync(root).filter((f) => f.startsWith('llama-'));
+  return ['engine', ...builds].map((f) => join(root, f, name)).find(existsSync);
+}
+
+const freePort = () =>
+  new Promise((done, fail) => {
+    const probe = createServer().once('error', fail);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+
+async function startEngine(env) {
+  if (env.LLAMA_URL) return env.LLAMA_URL;
+  const exe = engine();
+  const models = [env.MODELS_DIR && resolve(root, env.MODELS_DIR), join(root, 'models'), join(parse(root).root, 'PortableAI', 'models')]
+    .filter(Boolean)
+    .find(hasModels);
+  if (!exe || !models) return '';
+  // Size the context to this computer's memory, as start-wolfras.bat does.
+  const ram = Math.ceil(totalmem() / 1024 ** 3);
+  const context = ram >= 15 ? 32768 : ram >= 11 ? 16384 : 8192;
+  const load = ram >= 11 ? 'none' : 'auto';
+  const port = await freePort();
+  const args = ['--models-dir', models, '--models-max', '1', '-c', String(context), '--load-mode', load, '--host', '127.0.0.1', '--port', String(port)];
+  llama = spawn(exe, args, { env: { ...env, LLAMA_CACHE: join(data, 'llama-cache') }, stdio: 'ignore', windowsHide: true });
+  llama.on('error', (e) => dialog.showErrorBox('The model engine did not start', e.message));
+  return `http://127.0.0.1:${port}`;
+}
+
+function startServer(env) {
+  return new Promise((ready, fail) => {
+    server = spawn(process.execPath, [join(root, 'server', 'dist', 'index.js')], {
+      cwd: root,
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1', OPEN_APP: 'true' },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    // Kept in memory only, to show why a start failed.
+    let tail = '';
+    const keep = (d) => (tail = (tail + d).slice(-1500));
+    server.stdout.on('data', keep);
+    server.stderr.on('data', keep);
+    server.on('message', (m) => m?.type === 'ready' && ready(m.url));
+    server.on('error', fail);
+    server.on('exit', (code) => {
+      if (quitting) return;
+      fail(new Error(tail || `The server stopped (code ${code})`));
+      if (origin) {
+        dialog.showErrorBox('Wolfras AI stopped', tail || `The server stopped (code ${code})`);
+        app.quit();
+      }
+    });
+  });
+}
+
+/** Ends a program and everything it started. */
+function killTree(child) {
+  if (!child?.pid || child.exitCode !== null) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
+  else child.kill('SIGKILL');
+}
+
+async function stopAll() {
+  if (server && server.exitCode === null && server.connected) {
+    const gone = new Promise((done) => server.once('exit', done));
+    server.send('quit');
+    await Promise.race([gone, new Promise((done) => setTimeout(done, 4000))]);
+  }
+  killTree(server);
+  killTree(llama);
+}
+
+const web = (url) => /^https?:\/\//i.test(url);
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 380,
+    minHeight: 500,
+    backgroundColor: '#0b1020',
+    autoHideMenuBar: true,
+    icon: join(__dirname, 'icon.png'),
+    webPreferences: { preload: join(__dirname, 'preload.js') },
+  });
+  window.removeMenu();
+  // Links open in the computer's own browser, never inside the app.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (web(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  window.webContents.on('will-navigate', (event, url) => {
+    if (origin && new URL(url).origin === origin) return;
+    event.preventDefault();
+    if (web(url)) void shell.openExternal(url);
+  });
+  window.on('closed', () => (window = null));
+  const note = '<body style="background:#0b1020;color:#e8ecf5;font:16px system-ui;display:grid;place-items:center;height:95vh">Starting Wolfras AI…';
+  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(note)}`);
+}
+
+// The page may only ask for these, and only our own page is answered.
+const ours = (event) => !!origin && event.senderFrame?.url.startsWith(`${origin}/`);
+
+ipcMain.handle('pick-folder', async (event) => {
+  if (!ours(event)) return null;
+  const { response } = await dialog.showMessageBox(window, {
+    message: 'Which folder should the AI work in?',
+    buttons: ['Choose a folder…', 'Private workspace', 'Cancel'],
+    cancelId: 2,
+  });
+  if (response === 1) return '';
+  if (response !== 0) return null;
+  const picked = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+  return picked.canceled ? null : picked.filePaths[0];
+});
+// Native boxes: the browser's own confirm() leaves an app window unable to type on Windows.
+ipcMain.on('confirm', (event, message) => {
+  event.returnValue = ours(event) && dialog.showMessageBoxSync(window, { message: String(message), buttons: ['OK', 'Cancel'], cancelId: 1 }) === 0;
+});
+ipcMain.on('alert', (event, message) => {
+  if (ours(event)) dialog.showMessageBoxSync(window, { message: String(message), buttons: ['OK'] });
+  event.returnValue = null;
+});
+
+async function start() {
+  if (!root) throw new Error('The server is missing. Run the installer again.');
+  createWindow();
+  const env = settings();
+  const temp = join(data, 'temp');
+  mkdirSync(temp, { recursive: true });
+  env.TEMP = env.TMP = temp;
+  const llamaUrl = await startEngine(env);
+  if (llamaUrl) env.LLAMA_URL = llamaUrl;
+  const url = await startServer(env);
+  origin = new URL(url).origin;
+  await window?.loadURL(url);
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+  });
+  app.whenReady().then(start).catch((error) => {
+    dialog.showErrorBox('Wolfras AI could not start', error.message);
+    app.quit();
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    void stopAll().finally(() => app.exit());
+  });
+}

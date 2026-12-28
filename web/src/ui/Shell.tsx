@@ -36,13 +36,16 @@ function FolderButton({ apiKey }: { apiKey: string }) {
   useEffect(() => {
     agentFolder(apiKey).then((r) => setFolder(r.folder), () => {});
   }, [apiKey]);
-  const pick = () => {
-    const next = prompt('Full path of the folder to work in (leave empty for the private workspace):', folder);
+  const pick = async () => {
+    // The desktop app has a real folder picker. It has no prompt().
+    const next = window.wolfrasDesktop
+      ? await window.wolfrasDesktop.pickFolder()
+      : prompt('Full path of the folder to work in (leave empty for the private workspace):', folder);
     if (next === null) return;
     setAgentFolder(apiKey, next).then((r) => setFolder(r.folder), (e: Error) => alert(e.message));
   };
   return (
-    <button type="button" className="button" aria-label="Working folder" title={folder || 'Private workspace'} onClick={pick}>
+    <button type="button" className="button" aria-label="Working folder" title={folder || 'Private workspace'} onClick={() => void pick()}>
       <Folder size={15} /> {folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'Workspace'}
     </button>
   );

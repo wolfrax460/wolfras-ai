@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createShell } from '../src/agent/shell.js';
+import { createShell, distroNames, wslPath } from '../src/agent/shell.js';
 import { createAgent } from '../src/agent/tools.js';
 import { Workspace } from '../src/agent/workspace.js';
 import { loadConfig } from '../src/config.js';
@@ -29,6 +29,27 @@ describe('which shells are offered', () => {
     const shell = make({ platform: 'win32', user: 'me', allowHostShell: true });
     expect(shell.targets()).toContain('windows');
     expect(shell.sandboxed('windows')).toBe(false);
+  });
+});
+
+describe('Ubuntu and Kali in WSL', () => {
+  const distros = () => ['Ubuntu-24.04', 'kali-linux', 'wolfras-e', 'docker-desktop'];
+  it('offered only when the owner allows host shells, and never counted as sandboxed', () => {
+    expect(make({ platform: 'win32', user: 'me', distros }).targets()).not.toContain('kali');
+    const shell = make({ platform: 'win32', user: 'me', allowHostShell: true, distros });
+    expect(shell.targets()).toEqual(expect.arrayContaining(['ubuntu', 'kali']));
+    expect(shell.sandboxed('ubuntu')).toBe(false);
+    expect(shell.choose('kali')).toBe('kali');
+  });
+  it('not offered when not installed', () => {
+    expect(make({ platform: 'win32', user: 'me', allowHostShell: true, distros: () => [] }).targets()).not.toContain('ubuntu');
+  });
+  it('reads both forms of the distro list', () => {
+    expect(distroNames('\uFFFD\uFFFDU\0b\0u\0n\0t\0u\0\r\0\n\0')).toEqual(['Ubuntu']);
+  });
+  it('turns a Windows folder into its WSL path', () => {
+    expect(wslPath('E:\\WolfrasAI\\data\\my site')).toEqual({ drive: 'e', path: '/mnt/e/WolfrasAI/data/my site' });
+    expect(() => wslPath('\\\\server\\share')).toThrow(/drive letter/);
   });
 });
 

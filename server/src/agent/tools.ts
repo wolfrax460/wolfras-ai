@@ -107,8 +107,8 @@ export function createAgent(config: Config) {
       run: (a) => files.edit(str(a, 'path'), str(a, 'old_text'), str(a, 'new_text')),
     },
     run_command: {
-      description: 'Run a shell command in the workspace. target "linux" is bash in a Linux sandbox; "windows" is PowerShell. Set background for servers or long jobs.',
-      properties: { command: text, target: { type: 'string', description: 'linux or windows' }, background: { type: 'boolean' } },
+      description: 'Run a shell command in the workspace. target "linux" is bash in a Linux sandbox; "windows" is PowerShell; "ubuntu" and "kali" are bash in the computer\'s own WSL Linux (not sandboxed). Set background for servers or long jobs.',
+      properties: { command: text, target: { type: 'string', description: 'One of the shells listed as available' }, background: { type: 'boolean' } },
       required: ['command'], confirm: always,
       run: (a) => shell.run(shell.choose(a.target), str(a, 'command'), a.background === true),
     },
@@ -141,6 +141,7 @@ export function createAgent(config: Config) {
     if (shells.length) {
       const where = shells.map((t) => (shell.sandboxed(t) ? `${t} (inside a sandbox)` : `${t} (not sandboxed: this is the user's real computer, so be careful)`));
       parts.push(`Shells available: ${where.join(', ')}. Commands start in the workspace folder. When asked whether you are in a sandbox, answer from this list.`);
+      if (shells.includes('kali')) parts.push('Kali security tools are only for systems the user owns or has permission to test.');
     } else parts.push('You have no shell here, so you cannot run terminal commands. run_code runs JavaScript in a sandbox with no network.');
     if (existsSync(files.path('WOLFRAS.md'))) parts.push(`Notes from WOLFRAS.md:\n${files.read('WOLFRAS.md').slice(0, 4000)}`);
     const skillsDir = files.path('skills');

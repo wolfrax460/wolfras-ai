@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json",
-    "e2e": "../server/node_modules/.bin/tsx e2e/app.e2e.ts"
+    "e2e": "../server/node_modules/.bin/tsx e2e/app.e2e.ts",
+    "e2e:desktop": "node ../server/node_modules/tsx/dist/cli.mjs e2e/desktop.e2e.ts"
   },
   "license": "ISC",
   "dependencies": {

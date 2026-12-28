@@ -1,13 +1,31 @@
 /**
  * Shell commands. "linux" is a locked-down WSL distro that sees only the workspace folder.
+ * "ubuntu" and "kali" are the computer's own WSL distros: not sandboxed, and only if the owner allows it.
  * "windows" is PowerShell, offered only inside Windows Sandbox unless the owner allows it on the PC.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, parse } from 'node:path';
 import { ToolError, type Workspace } from './workspace.js';
 
-export type Target = 'linux' | 'windows';
+export type Target = 'linux' | 'windows' | 'ubuntu' | 'kali';
+const TARGETS: readonly string[] = ['linux', 'windows', 'ubuntu', 'kali'];
+
+/** Older WSL answers in UTF-16, which arrives as letters with zero bytes between them. */
+export const distroNames = (output: string) => output.replace(/[\0\uFEFF\uFFFD]/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+function listDistros(): string[] {
+  const out = spawnSync('wsl.exe', ['--list', '--quiet'], { env: { ...process.env, WSL_UTF8: '1' }, timeout: 10_000, windowsHide: true });
+  return out.status === 0 ? distroNames(out.stdout.toString()) : [];
+}
+
+/** C:\\my\\site is /mnt/c/my/site inside WSL. */
+export function wslPath(path: string): { drive: string; path: string } {
+  const match = /^([a-z]):[\\/]*(.*)$/i.exec(path);
+  if (!match) throw new ToolError('WSL can only work in a folder on a drive letter');
+  const drive = match[1]!.toLowerCase();
+  return { drive, path: `/mnt/${drive}/${match[2]!.replace(/\\/g, '/')}`.replace(/\/$/, '') };
+}
 
 export interface ShellOptions {
   /** Repository root: the WSL disk lives in <root>/wsl. */
@@ -16,6 +34,8 @@ export interface ShellOptions {
   timeoutSeconds: number;
   platform?: NodeJS.Platform;
   user?: string;
+  /** Replaced in tests. */
+  distros?: () => string[];
 }
 
 const LIMIT = 8000;
@@ -28,11 +48,19 @@ export function createShell(options: ShellOptions, files: Workspace) {
   // One name per drive letter: registering never touches an existing disk.
   const distro = `wolfras-${letter}`;
 
+  // Asked again at most every 30 seconds, so a distro installed meanwhile shows up without a restart.
+  let found: { at: number; names: string[] } | null = null;
+  const distroFor = (target: 'ubuntu' | 'kali') => {
+    if (!found || Date.now() - found.at > 30_000) found = { at: Date.now(), names: (options.distros ?? listDistros)() };
+    return found.names.find((n) => (target === 'ubuntu' ? /^ubuntu/i : /^kali/i).test(n));
+  };
+
   const targets = (): Target[] => {
     const out: Target[] = [];
     if (platform === 'win32') {
       if (!inSandbox && existsSync(disk)) out.push('linux');
       if (inSandbox || options.allowHostShell) out.push('windows');
+      if (!inSandbox && options.allowHostShell) for (const t of ['ubuntu', 'kali'] as const) if (distroFor(t)) out.push(t);
     } else if (options.allowHostShell) out.push('linux');
     return out;
   };
@@ -64,6 +92,15 @@ export function createShell(options: ShellOptions, files: Workspace) {
     if (mounted.code !== 0) throw new ToolError(`Could not mount the workspace: ${mounted.text.trim()}`);
   }
 
+  /** WSL mounts fixed drives by itself, but not flash disks. */
+  async function mountDrive(distroName: string, drive: string): Promise<void> {
+    const mounted = await run('wsl.exe', [
+      '-d', distroName, '-u', 'root', '--exec', 'sh', '-c',
+      'mountpoint -q "/mnt/$1" || { mkdir -p "/mnt/$1" && mount -t drvfs "$2" "/mnt/$1"; }', 'sh', drive, `${drive.toUpperCase()}:`,
+    ]);
+    if (mounted.code !== 0) throw new ToolError(`Could not reach drive ${drive.toUpperCase()}: from WSL: ${mounted.text.trim()}`);
+  }
+
   /** The command text goes in on stdin or encoded, never through another shell's quoting. */
   async function launch(target: Target, command: string, seconds: number): Promise<ChildProcess> {
     const cwd = files.path('.');
@@ -74,6 +111,14 @@ export function createShell(options: ShellOptions, files: Workspace) {
       const encoded = Buffer.from(`$ProgressPreference='SilentlyContinue'\n${command}`, 'utf16le').toString('base64');
       const shell = platform === 'win32' ? 'powershell.exe' : 'pwsh';
       return spawn(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { cwd, env, windowsHide: true });
+    }
+    if (target === 'ubuntu' || target === 'kali') {
+      const name = distroFor(target)!;
+      const at = wslPath(cwd);
+      await mountDrive(name, at.drive);
+      const child = spawn('wsl.exe', ['-d', name, '--cd', at.path, '--exec', 'timeout', '-k', '5', String(seconds), 'bash', '-s'], { env, windowsHide: true });
+      child.stdin?.end(command);
+      return child;
     }
     await prepareLinux();
     const child =
@@ -141,7 +186,7 @@ export function createShell(options: ShellOptions, files: Workspace) {
 
   function choose(asked: unknown): Target {
     const available = targets();
-    const target = asked === 'linux' || asked === 'windows' ? asked : available[0];
+    const target = typeof asked === 'string' && TARGETS.includes(asked) ? (asked as Target) : available[0];
     if (!target || !available.includes(target)) {
       throw new ToolError(`That shell is not available. Available: ${available.join(', ') || 'none. See the README, "Sandboxes"'}`);
     }
