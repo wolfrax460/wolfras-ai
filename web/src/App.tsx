@@ -1,13 +1,19 @@
 import { AlertTriangle, ArrowDown, KeyRound, Menu, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { liveLabel, segmentsOf } from './lib/activity';
 import * as api from './lib/api';
-import { storeSettings } from './lib/db';
+import * as approval from './lib/approval';
+import { storeSettings, uid } from './lib/db';
+import { modelName } from './lib/models';
 import type { Attachment, ModelEntry, ServerInfo, Settings } from './lib/types';
 import { useChat } from './lib/useChat';
 import { Composer } from './ui/Composer';
 import { Messages } from './ui/Messages';
-import { SettingsModal } from './ui/Settings';
+import { LiveView, type LiveTab, type ToolStep } from './ui/LiveView';
+import { SettingsModal, type Tab } from './ui/Settings';
+import { ApprovalCard, Palette, Rail, TopBar, type Section } from './ui/Shell';
 import { Sidebar } from './ui/Sidebar';
+import { TaskHeader, type Todo } from './ui/TaskHeader';
 
 type Status = 'checking' | 'ok' | 'loading' | 'down' | 'unauthorized';
 
@@ -19,7 +25,15 @@ export function App({ initial }: { initial: Settings }) {
   const [statusText, setStatusText] = useState('');
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [models, setModels] = useState<ModelEntry[]>([]);
-  const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<Tab | null>(null);
+  const [panel, setPanel] = useState<'chats' | 'tasks' | 'files'>('chats');
+  const [liveOpen, setLiveOpen] = useState(() => innerWidth > 1100);
+  const [liveTab, setLiveTab] = useState<LiveTab>('Code');
+  const [file, setFile] = useState<{ path: string; text: string } | null>(null);
+  const [changes, setChanges] = useState<api.FileChange[]>([]);
+  const [palette, setPalette] = useState(false);
+  const [queue, setQueue] = useState<{ id: string; text: string; files: Attachment[]; target: string | null }[]>([]);
+  const [finished, setFinished] = useState<string[]>([]);
   const [drawer, setDrawer] = useState(false);
   const [tabs, setTabs] = useState<string[]>([]);
   const [atBottom, setAtBottom] = useState(true);
@@ -118,13 +132,111 @@ export function App({ initial }: { initial: Settings }) {
     setAtBottom(true);
   }, [currentId]);
 
-  // A message written while the model loads waits here, then goes by itself.
-  const [waiting, setWaiting] = useState<{ text: string; files: Attachment[] } | null>(null);
+  // Messages written while the model loads or another reply runs, sent one at a time.
+  const sendingQueued = useRef(false);
   useEffect(() => {
-    if (status !== 'ok' || !waiting || chat.generating) return;
-    setWaiting(null);
-    void chat.send(waiting.text, waiting.files);
-  }, [status, waiting, chat]);
+    const first = queue[0];
+    if (status !== 'ok' || !first || chat.generating || sendingQueued.current) return;
+    sendingQueued.current = true;
+    setQueue((q) => q.slice(1));
+    void chat.send(first.text, first.files, first.target).finally(() => (sendingQueued.current = false));
+  }, [status, queue, chat]);
+
+  const wasLive = useRef<string | null>(null);
+  useEffect(() => {
+    const before = wasLive.current;
+    wasLive.current = chat.liveId;
+    if (!before || before === chat.liveId) return;
+    approval.endTask();
+    setFinished((list) => [before, ...list.filter((id) => id !== before)]);
+  }, [chat.liveId]);
+
+  // Everything the tools did in the chat on screen.
+  const steps = useMemo(
+    () => segmentsOf(chat.visible).flatMap((x) => (x.kind === 'steps' ? x.steps.filter((t): t is ToolStep => t.kind === 'tool') : [])),
+    [chat.visible],
+  );
+  const results = steps.filter((t) => t.result !== undefined).length;
+  const agentOn = !!info?.agent;
+  const refreshChanges = useCallback(() => {
+    if (agentOn) void api.agentChanges(key).then((r) => setChanges(r.changes), () => {});
+  }, [agentOn, key]);
+  useEffect(refreshChanges, [refreshChanges, results, chat.generating]);
+
+  let todos: Todo[] = [];
+  const list = steps.findLast((t) => t.name === 'todo_write');
+  if (list) {
+    try {
+      const given = (JSON.parse(list.args || '{}') as { todos?: unknown }).todos;
+      if (Array.isArray(given)) todos = given.map((t: { task?: unknown; done?: unknown }) => ({ task: String(t.task), done: !!t.done }));
+    } catch {
+      // Arguments still arriving.
+    }
+  }
+
+  const timings = chat.visible.findLast((m) => m.timings)?.timings;
+  const used = timings ? (timings.prompt_n ?? 0) + (timings.cache_n ?? 0) + (timings.predicted_n ?? 0) : null;
+
+  const stopAll = () => {
+    setQueue([]);
+    chat.stop();
+    if (agentOn) void api.agentStop(key).catch(() => {});
+  };
+
+  const undo = () => {
+    if (!confirm('Put back every file the AI changed since Wolfras started? Changes made by commands are not undone.')) return;
+    void api.agentUndo(key).then(refreshChanges, (e: Error) => alert(e.message));
+  };
+
+  const openFile = (path: string) => {
+    void api.agentCall(key, 'read_file', { path }, false).then((r) => {
+      setFile({ path, text: r.text ?? '' });
+      setLiveTab('Code');
+      setLiveOpen(true);
+      setDrawer(false);
+    });
+  };
+
+  const openLive = (tab: LiveTab) => {
+    setLiveTab(tab);
+    setLiveOpen(true);
+    setDrawer(false);
+  };
+
+  const openSettings = (tab: Tab) => {
+    setDrawer(false);
+    setSettingsTab(tab);
+  };
+
+  const pick = (section: Section) => {
+    if (section === 'new') openChat(null);
+    else if (section === 'chats' || section === 'tasks' || section === 'files') setPanel(section);
+    else if (section === 'terminal') openLive('Terminal');
+    else if (section === 'browser') openLive('Browser');
+    else if (section === 'models') openSettings('Models');
+    else if (section === 'tools') openSettings('MCP');
+    else if (section === 'settings') openSettings('General');
+    else update({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
+  };
+
+  // On a narrow window the live view would cover the chat, so it closes until asked for.
+  useEffect(() => {
+    const narrow = matchMedia('(max-width: 1100px)');
+    const fit = () => setLiveOpen(!narrow.matches);
+    narrow.addEventListener('change', fit);
+    return () => narrow.removeEventListener('change', fit);
+  }, []);
+
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPalette((p) => !p);
+      }
+    };
+    addEventListener('keydown', shortcut);
+    return () => removeEventListener('keydown', shortcut);
+  }, []);
 
   const toBottom = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
 
@@ -152,7 +264,7 @@ export function App({ initial }: { initial: Settings }) {
       caps={caps}
       externalModels={info?.externalModels ?? []}
       onMode={info?.agent && settings.agentTools && settings.toolsEnabled ? (permissionMode) => update({ permissionMode }) : undefined}
-      ready={status === 'ok' || (status === 'loading' && !waiting)}
+      ready={status === 'ok' || status === 'loading'}
       generating={chat.generating}
       models={info?.admin ? models : []}
       onPickModel={(id) => {
@@ -162,8 +274,8 @@ export function App({ initial }: { initial: Settings }) {
       onThinking={(thinking) => update({ thinking })}
       onSend={(text, files) => {
         follow.current = true;
-        if (status !== 'loading') return chat.send(text, files);
-        setWaiting({ text, files });
+        if (status === 'ok' && !chat.generating) return chat.send(text, files);
+        setQueue((q) => [...q, { id: uid(), text, files, target: chat.current?.id ?? null }]);
         return Promise.resolve(true);
       }}
       onStop={chat.stop}
@@ -185,16 +297,15 @@ export function App({ initial }: { initial: Settings }) {
           <div>
             <strong>Loading the model</strong>
             <p>From a flash disk this can take several minutes. Keep the black window open.</p>
-            {waiting && <p>Will send when ready: {waiting.text || 'your files'}</p>}
+            {queue.length > 0 && <p>Your message is queued and will send by itself.</p>}
           </div>
-          {waiting && <button onClick={() => setWaiting(null)}><X size={13} /> Cancel</button>}
         </div>
       )}
       {status === 'unauthorized' && (
         <div className="banner" role="alert">
           <KeyRound size={16} />
           <div><strong>API key needed</strong><p>{statusText}</p></div>
-          <button onClick={() => setShowSettings(true)}>Open settings</button>
+          <button onClick={() => openSettings('General')}>Open settings</button>
         </div>
       )}
       {chat.error && (
@@ -207,70 +318,132 @@ export function App({ initial }: { initial: Settings }) {
     </>
   );
 
+  const modelLabel = outside
+    ? settings.externalModel.replace('::', ': ')
+    : modelName(models.find((m) => m.active)?.id ?? 'Wolfras AI', settings.modelNames);
+  const running = chat.liveId ? liveLabel(chat.liveMessages) : '';
+  const progress = todos.length && chat.generatingHere ? todos.filter((t) => t.done).length / todos.length : null;
+
   return (
     <div className="app">
-      <button className="round hamburger" aria-label="Open menu" onClick={() => setDrawer(true)}><Menu size={20} /></button>
-      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-      <Sidebar
-        chat={chat}
-        open={drawer}
-        onNew={() => openChat(null)}
-        onOpen={openChat}
-        onSettings={() => {
-          setDrawer(false);
-          setShowSettings(true);
-        }}
+      <TopBar
+        apiKey={key}
+        admin={!!info?.admin}
+        agent={agentOn && settings.agentTools && settings.toolsEnabled}
+        model={modelLabel}
+        speed={timings?.predicted_per_second ?? null}
+        busy={chat.generating || queue.length > 0}
+        onSearch={() => setPalette(true)}
+        onStopAll={stopAll}
       />
-      <main>
-        {settings.conversationTabs && openTabs.length > 0 && (
-          <div className="tabs" role="tablist">
-            {openTabs.map((c) => (
-              <div key={c.id} className={c.id === currentId ? 'current' : ''}>
-                <button role="tab" aria-selected={c.id === currentId} onClick={() => openChat(c.id)}>{c.title}</button>
-                <button aria-label={`Close tab ${c.title}`} onClick={() => closeTab(c.id)}><X size={13} /></button>
-              </div>
-            ))}
-          </div>
-        )}
-        {empty ? (
-          <div className="welcome">
-            <h1>Hello there</h1>
-            <p>Type a message or upload files to get started</p>
-            {banners}
-            {composer}
-          </div>
-        ) : (
-          <>
-            <div
-              className="scroller" ref={scroller}
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-                follow.current = bottom;
-                setAtBottom(bottom);
-              }}
-            >
-              <div className="column">
-                <Messages chat={chat} showWork={settings.showWork} showStats={settings.showStats} />
-              </div>
+      <div className="workspace">
+        <button className="round hamburger" aria-label="Open menu" onClick={() => setDrawer(true)}><Menu size={20} /></button>
+        {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
+        <div className={`drawer ${drawer ? 'open' : ''}`}>
+          <Rail active={panel} agent={agentOn} onPick={pick} />
+          <Sidebar
+            chat={chat}
+            panel={panel}
+            status={running}
+            progress={progress}
+            queue={queue.map((q) => ({
+              id: q.id,
+              text: q.text,
+              label: status === 'loading' ? 'Waits for the model to load' : 'Waits for the running reply',
+            }))}
+            finished={finished}
+            apiKey={key}
+            onNew={() => openChat(null)}
+            onOpen={openChat}
+            onUnqueue={(id) => setQueue((q) => q.filter((x) => x.id !== id))}
+            onFile={openFile}
+          />
+        </div>
+        <main>
+          {settings.conversationTabs && openTabs.length > 0 && (
+            <div className="tabs" role="tablist">
+              {openTabs.map((c) => (
+                <div key={c.id} className={c.id === currentId ? 'current' : ''}>
+                  <button role="tab" aria-selected={c.id === currentId} onClick={() => openChat(c.id)}>{c.title}</button>
+                  <button aria-label={`Close tab ${c.title}`} onClick={() => closeTab(c.id)}><X size={13} /></button>
+                </div>
+              ))}
             </div>
-            <div className="dock column">
-              {!atBottom && <button className="round jump" aria-label="Scroll to bottom" onClick={toBottom}><ArrowDown size={16} /></button>}
+          )}
+          <TaskHeader todos={todos} running={chat.generatingHere} canUndo={changes.length > 0} onUndo={undo} />
+          {empty ? (
+            <div className="welcome">
+              <h1>Hello there</h1>
+              <p>Type a message or upload files to get started</p>
               {banners}
+              <ApprovalCard />
               {composer}
             </div>
-          </>
+          ) : (
+            <>
+              <div
+                className="scroller" ref={scroller}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+                  follow.current = bottom;
+                  setAtBottom(bottom);
+                }}
+              >
+                <div className="column">
+                  <Messages chat={chat} showWork={settings.showWork} showStats={settings.showStats} />
+                </div>
+              </div>
+              <div className="dock column">
+                {!atBottom && <button className="round jump" aria-label="Scroll to bottom" onClick={toBottom}><ArrowDown size={16} /></button>}
+                {banners}
+                <ApprovalCard />
+                {composer}
+              </div>
+            </>
+          )}
+        </main>
+        {liveOpen && (
+          <LiveView
+            tab={liveTab}
+            onTab={setLiveTab}
+            onClose={() => setLiveOpen(false)}
+            steps={steps}
+            changes={changes}
+            file={file}
+            onCloseFile={() => setFile(null)}
+            used={used}
+            size={caps?.contextSize ?? null}
+          />
         )}
-      </main>
-      {showSettings && (
+      </div>
+      {palette && (
+        <Palette
+          onClose={() => setPalette(false)}
+          commands={[
+            { label: 'New task', run: () => openChat(null) },
+            { label: 'Stop everything', run: stopAll },
+            { label: 'Switch light or dark mode', run: () => pick('theme') },
+            { label: 'Show file changes', run: () => openLive('Code') },
+            { label: 'Open the terminal view', run: () => openLive('Terminal') },
+            { label: 'Open the browser view', run: () => openLive('Browser') },
+            { label: 'Manage models', run: () => openSettings('Models') },
+            { label: 'Tools and MCP servers', run: () => openSettings('MCP') },
+            { label: 'Open settings', run: () => openSettings('General') },
+            ...chat.conversations.map((c) => ({ label: `Chat: ${c.title}`, run: () => openChat(c.id) })),
+          ]}
+        />
+      )}
+      {settingsTab && (
         <SettingsModal
+          start={settingsTab}
           settings={settings}
           update={update}
           caps={caps}
           admin={!!info?.admin}
           onDataChanged={chat.reload}
           onModelsChanged={() => void connect()}
-          onClose={() => setShowSettings(false)}
+          onClose={() => setSettingsTab(null)}
         />
       )}
     </div>

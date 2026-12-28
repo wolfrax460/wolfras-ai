@@ -189,18 +189,21 @@ await step('agent writes files, browses, and asks before clicking', async () => 
   await ask(`browse ${siteUrl}`);
   await done();
   assert.match(lastChat().messages.at(-1).content, /Den[\s\S]*\[1\] button/);
-  const asked = page.waitForEvent('dialog');
   await ask('click the button');
-  assert.match((await asked).message(), /browser_click/);
+  const card = page.getByRole('region', { name: 'Permission request' });
+  await card.getByText('browser_click').waitFor();
+  await card.getByRole('button', { name: 'Allow once' }).click();
   await done();
   assert.match(lastChat().messages.at(-1).content, /The wolf howled/);
 });
 
 await step('runs shell commands with approval, helpers, and plan mode', async () => {
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  const asked = page.waitForEvent('dialog');
   await ask('run the shell');
-  assert.match((await asked).message(), /run_command/);
+  const card = page.getByRole('region', { name: 'Permission request' });
+  await card.getByText('run_command').waitFor();
+  await page.screenshot({ path: join(shots, 'approval.png') });
+  await card.getByRole('button', { name: 'Allow once' }).click();
   await done();
   assert.match(lastChat().messages.at(-1).content, /shell-works-42/);
   await reply().getByRole('button', { name: /ran commands/ }).waitFor();
@@ -261,6 +264,40 @@ await step('an outside model can be picked and answers', async () => {
   seen = chatCount();
 });
 
+await step('queue, live view, command search, undo and advanced panel', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('long '.repeat(600));
+  await page.locator('.running-card').waitFor();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await box().fill('queued hello');
+  await box().press('Enter');
+  await page.locator('.queued', { hasText: 'queued hello' }).waitFor();
+  await page.screenshot({ path: join(shots, 'queue.png') });
+  await page.locator('.queued').waitFor({ state: 'detached', timeout: 60_000 });
+  await page.locator('.sidebar li', { hasText: 'queued hello' }).waitFor();
+  await page.locator('.running-card').waitFor({ state: 'detached', timeout: 60_000 });
+  seen = chatCount();
+
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  rmSync(join(dir, 'workspace', 'note.txt'), { force: true });
+  await ask('save a note');
+  await done();
+  await page.getByRole('tab', { name: 'Code' }).click();
+  await page.locator('.diff .added', { hasText: 'remember the wolf' }).waitFor();
+  await page.screenshot({ path: join(shots, 'changes.png') });
+  await page.getByRole('button', { name: 'Undo changes' }).click();
+  await page.getByRole('button', { name: 'Undo changes' }).waitFor({ state: 'detached' });
+
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Command' }).fill('terminal');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected'), 'true');
+  await page.getByRole('button', { name: 'Advanced' }).click();
+  await page.getByText(/of [\d.]+ GB/).waitFor();
+  await page.screenshot({ path: join(shots, 'advanced.png') });
+  await page.keyboard.press('Escape');
+});
+
 await step('rename, search, export and delete conversations', async () => {
   const row = page.locator('.sidebar li', { hasText: 'use javascript' });
   await row.hover();
@@ -268,7 +305,6 @@ await step('rename, search, export and delete conversations', async () => {
   await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Conversation name' }).fill('Renamed chat');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search conversations' }).fill('renamed');
   assert.equal(await page.locator('.sidebar li').count(), 1);
   await page.getByRole('textbox', { name: 'Search conversations' }).press('Escape');

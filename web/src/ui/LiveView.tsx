@@ -1,0 +1,98 @@
+/** What the AI is doing: changed files, commands, pages and every tool call. */
+import { X } from 'lucide-react';
+import { useState } from 'react';
+import type { FileChange } from '../lib/api';
+import { diff } from '../lib/diff';
+import type { Step } from '../lib/activity';
+
+export type LiveTab = 'Code' | 'Terminal' | 'Browser' | 'Log';
+export type ToolStep = Extract<Step, { kind: 'tool' }>;
+
+const SHELL = new Set(['run_command', 'run_code', 'run_javascript', 'command_output', 'stop_command']);
+const WEB = new Set(['browser_open', 'browser_read', 'browser_click', 'browser_type', 'fetch_page', 'web_search', 'http_request']);
+
+const argument = (step: ToolStep) => {
+  try {
+    const a = JSON.parse(step.args || '{}') as Record<string, unknown>;
+    return String(a.command ?? a.code ?? a.url ?? a.query ?? a.path ?? a.description ?? '');
+  } catch {
+    return '';
+  }
+};
+
+function Runs({ steps, empty }: { steps: ToolStep[]; empty: string }) {
+  if (!steps.length) return <p className="help">{empty}</p>;
+  return (
+    <>
+      {steps.map((s) => (
+        <div key={s.id} className="run">
+          <div className="run-head">{s.name} {argument(s)}</div>
+          <pre>{s.result ?? 'working…'}</pre>
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function LiveView(props: {
+  tab: LiveTab;
+  onTab: (t: LiveTab) => void;
+  onClose: () => void;
+  steps: ToolStep[];
+  changes: FileChange[];
+  file: { path: string; text: string } | null;
+  onCloseFile: () => void;
+  used: number | null;
+  size: number | null;
+}) {
+  const [picked, setPicked] = useState('');
+  const change = props.changes.find((c) => c.path === picked) ?? props.changes.at(-1);
+  return (
+    <section className="live" aria-label="Live view">
+      <div className="live-tabs" role="tablist">
+        {(['Code', 'Terminal', 'Browser', 'Log'] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={props.tab === t} onClick={() => props.onTab(t)}>{t}</button>
+        ))}
+        <span className="grow" />
+        <button aria-label="Hide live view" title="Hide" onClick={props.onClose}><X size={16} /></button>
+      </div>
+      <div className="live-body">
+        {props.tab === 'Code' &&
+          (props.file ? (
+            <>
+              <div className="file-head"><strong>{props.file.path}</strong><button className="button small" onClick={props.onCloseFile}>Back to changes</button></div>
+              <pre className="source">{props.file.text}</pre>
+            </>
+          ) : change ? (
+            <>
+              <div className="file-head">
+                <select aria-label="Changed file" value={change.path} onChange={(e) => setPicked(e.target.value)}>
+                  {props.changes.map((c) => <option key={c.path}>{c.path}</option>)}
+                </select>
+                <span className="help">{props.changes.length} changed</span>
+              </div>
+              <div className="diff">
+                {diff(change.before ?? '', change.after).map((l, i) => (
+                  <div key={i} className={l.kind === '+' ? 'added' : l.kind === '-' ? 'removed' : ''}>{l.kind === '…' ? '⋯' : `${l.kind} ${l.text}`}</div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="help">Files the AI changes show up here.</p>
+          ))}
+        {props.tab === 'Terminal' && <Runs steps={props.steps.filter((s) => SHELL.has(s.name))} empty="Commands the AI runs show up here." />}
+        {props.tab === 'Browser' && <Runs steps={props.steps.filter((s) => WEB.has(s.name))} empty="Pages the AI reads show up here. Its browser also opens as a real window." />}
+        {props.tab === 'Log' &&
+          (props.steps.length ? (
+            <ol className="log">{props.steps.map((s) => <li key={s.id}><strong>{s.name}</strong> {argument(s).slice(0, 120)}</li>)}</ol>
+          ) : (
+            <p className="help">Every tool call of this chat is listed here.</p>
+          ))}
+      </div>
+      <div className="memory">
+        <div><span>Memory used</span><span>{props.used === null ? 'No reply yet' : `${(props.used / 1000).toFixed(1)}k${props.size ? ` of ${Math.round(props.size / 1024)}k` : ''}`}</span></div>
+        <span className="bar"><span style={{ width: `${props.used && props.size ? Math.min(100, (props.used / props.size) * 100) : 0}%` }} /></span>
+      </div>
+    </section>
+  );
+}

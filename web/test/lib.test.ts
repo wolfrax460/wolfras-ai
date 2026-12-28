@@ -1,3 +1,4 @@
+import { diff } from '../src/lib/diff';
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { liveLabel, segmentsOf, summary } from '../src/lib/activity';
@@ -119,5 +120,14 @@ describe('status line', () => {
     const segments = segmentsOf([asked, result, msg('m4', 'm3', 'assistant', { content: 'done' })]);
     expect(segments.map((s) => s.kind)).toEqual(['steps', 'text']);
     expect(segments[0]!.kind === 'steps' && summary(segments[0]!.steps)).toBe('Thought for 12s, ran code');
+  });
+});
+
+describe('diff', () => {
+  it('marks changed lines and folds the rest', () => {
+    const before = ['a', 'b', 'c', 'd', 'e', 'f'].join('\n');
+    const after = ['a', 'b', 'c', 'd', 'E', 'f'].join('\n');
+    expect(diff(before, after).map((l) => `${l.kind}${l.text}`)).toEqual(['…', ' c', ' d', '-e', '+E', ' f']);
+    expect(diff('', 'new').map((l) => l.kind)).toEqual(['+']);
   });
 });

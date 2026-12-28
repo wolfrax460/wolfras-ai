@@ -1,5 +1,6 @@
 /** Tools the model can call: three that run in the browser, plus the user's MCP servers. */
 import { agentCall, agentTools, mcpCall, mcpTools, type Answer } from './api';
+import * as approval from './approval';
 import { allMessages, listConversations } from './db';
 import type { Settings } from './types';
 
@@ -81,7 +82,7 @@ async function serverTools(key: string, mode: Settings['permissionMode']): Promi
       let out = await agentCall(key, name, args, false, signal);
       if (out.needsApproval) {
         const allowed = (mode === 'auto' && out.sandboxed) || (mode === 'edits' && out.edit);
-        if (!allowed && !confirm(`Allow the AI to do this?\n\n${name}\n${JSON.stringify(args, null, 2).slice(0, 1500)}`)) {
+        if (!allowed && !(await approval.ask({ name, args, sandboxed: !!out.sandboxed }, signal))) {
           return 'The user said no. Do not try this again unless they ask.';
         }
         out = await agentCall(key, name, args, true, signal);

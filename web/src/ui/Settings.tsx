@@ -15,9 +15,10 @@ export interface SettingsProps {
   onDataChanged: () => Promise<void>;
   onModelsChanged: () => void;
   onClose: () => void;
+  start?: Tab;
 }
 
-type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Voice' | 'Data' | 'Developer';
+export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Voice' | 'Data' | 'Developer';
 
 const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
   { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'theme light dark system send message on enter show statistics speed token api key system message' },
@@ -171,7 +172,7 @@ const PANELS: Record<Tab, (p: SettingsProps) => ReactNode> = {
 };
 
 export function SettingsModal(props: SettingsProps) {
-  const [tab, setTab] = useState<Tab>('General');
+  const [tab, setTab] = useState<Tab>(props.start ?? 'General');
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
   const shown = TABS.filter((t) => !needle || `${t.id} ${t.keywords}`.toLowerCase().includes(needle));

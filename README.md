@@ -21,6 +21,18 @@ Run it only on computers you are allowed to use.
 
 `start-in-windows-sandbox.bat` runs everything inside Windows Sandbox, with internet. It needs Windows Pro, Enterprise or Education.
 
+## The app window
+
+The launcher opens Wolfras AI in its own window.
+
+- **Left bar:** new task, chats, tasks, files, terminal, browser, models, tools, light or dark, settings. Hover a button to see its name.
+- **Queue:** send a message while a reply runs, or while the model loads, and it goes when its turn comes. The queue is lost if you close the window.
+- **Steps:** when the model keeps a task list, it shows above the chat with "Step 2 of 5".
+- **Live view:** changed files, commands, pages and every tool call. Read only.
+- **Undo changes:** puts back files changed by the file tools since Wolfras started. It cannot undo what a shell command did.
+- **Stop all:** stops the reply, clears the queue and ends running commands.
+- **Ctrl K:** search commands and chats. **Advanced:** CPU, RAM, disk and speed.
+
 ## Agent tools (admin key)
 
 Web search, page reading, HTTP requests, a separate browser with an empty profile, files in `data/workspace`, and JavaScript in a QuickJS sandbox. Clicking, typing and sending data ask you first. The tools cannot reach this computer or your local network. See Sandboxes for shell commands.

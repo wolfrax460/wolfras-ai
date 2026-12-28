@@ -172,3 +172,19 @@ export async function streamChat(key: string, body: object, signal: AbortSignal,
   // Ending without [DONE] means the connection was cut.
   if (!draft.finish) throw new ApiError('The connection to the server was lost', 0);
 }
+
+export interface SystemStats {
+  cpu: number;
+  ramUsed: number;
+  ramTotal: number;
+  diskFree: number | null;
+}
+export interface FileChange {
+  path: string;
+  before: string | null;
+  after: string;
+}
+export const systemStats = (key: string) => json<SystemStats>('/api/system', key);
+export const agentChanges = (key: string) => json<{ changes: FileChange[] }>('/api/agent/changes', key);
+export const agentUndo = (key: string) => json<{ restored: number }>('/api/agent/undo', key, { method: 'POST' });
+export const agentStop = (key: string) => json('/api/agent/stop', key, { method: 'POST' });

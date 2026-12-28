@@ -218,22 +218,26 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
   }, []);
 
   const send = useCallback(
-    async (text: string, attachments: Attachment[]) => {
+    /** `target` is for queued messages: a conversation id, or null for a new one. */
+    async (text: string, attachments: Attachment[], target?: string | null) => {
       if (!start()) return false;
       const now = Date.now();
-      const conversation = current ?? {
+      const elsewhere = target !== undefined && target !== (current?.id ?? null);
+      const chosen = elsewhere ? (target ? await db.getConversation(target) : undefined) : (current ?? undefined);
+      const rows = !elsewhere ? messages : chosen ? await db.getMessages(chosen.id) : [];
+      const conversation = chosen ?? {
         id: db.uid(),
         title: titleFrom(text || attachments[0]?.name || ''),
         createdAt: now,
         updatedAt: now,
         leafId: null,
       };
-      const path = pathTo(messages, conversation.leafId);
+      const path = pathTo(rows, conversation.leafId);
       const user: Message = {
         id: db.uid(), conversationId: conversation.id, parentId: path.at(-1)?.id ?? null,
         role: 'user', content: text, attachments: attachments.length ? attachments : undefined, createdAt: now,
       };
-      currentId.current = conversation.id;
+      if (!elsewhere) currentId.current = conversation.id;
       const updated = { ...conversation, leafId: user.id, updatedAt: now };
       await save(updated, [user]);
       void generate(updated, [...path, user]);
@@ -298,6 +302,8 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
 
   return {
     conversations, current, messages, visible, error, startedAt, generating: !!live,
+    liveId: live?.conversationId ?? null,
+    liveMessages: live?.messages ?? [],
     generatingHere: !!live && live.conversationId === current?.id,
     open, reload, send, regenerate, edit, showBranch, rename, remove,
     stop: () => abort.current?.abort(),

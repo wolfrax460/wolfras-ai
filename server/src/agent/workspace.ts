@@ -9,7 +9,11 @@ export class ToolError extends Error {}
 const SKIPPED = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '__pycache__', '.venv', 'target']);
 
 export class Workspace {
-  constructor(private readonly dir: string | (() => string)) {}
+  constructor(
+    private readonly dir: string | (() => string),
+    /** Told about a file just before it is replaced; `before` is null for a new file. */
+    private readonly onWrite?: (file: string, name: string, before: Buffer | null) => void,
+  ) {}
 
   /** Refuses anything that would end up outside the folder, including through links. */
   path(name: string): string {
@@ -37,6 +41,7 @@ export class Workspace {
     if (Buffer.byteLength(content) > MAX_FILE) throw new ToolError('Content is too large');
     const file = this.path(name);
     mkdirSync(dirname(file), { recursive: true });
+    this.onWrite?.(file, name, existsSync(file) ? readFileSync(file) : null);
     writeFileSync(file, content);
     return `Wrote ${content.length} characters to ${name}`;
   }

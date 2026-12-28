@@ -12,6 +12,7 @@ import { Llama, ModelLoading } from './llama.js';
 import { ProviderStore } from './providers.js';
 import { callTool, listTools, readTarget } from './mcp.js';
 import { BlockedUrl } from './safefetch.js';
+import { systemStats } from './system.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -364,8 +365,16 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     return summary();
   });
 
+  app.get('/api/system', { onRequest: adminOnly }, async () => systemStats(config.rootDir));
+
   // ---- Agent tools: they act from this computer, so admin only ----
   if (config.agentEnabled) {
+    app.get('/api/agent/changes', { onRequest: adminOnly }, async () => ({ changes: agent.changes() }));
+    app.post('/api/agent/undo', { onRequest: adminOnly }, async () => ({ restored: agent.undo() }));
+    app.post('/api/agent/stop', { onRequest: adminOnly }, async () => {
+      agent.stopAll();
+      return { success: true };
+    });
     app.get('/api/agent/folder', { onRequest: adminOnly }, async () => ({ folder: agent.folder() }));
     app.post<{ Body: { folder?: unknown } }>('/api/agent/folder', { onRequest: adminOnly }, async (req, reply) => {
       if (typeof req.body?.folder !== 'string') throw new BadRequest('"folder" is required');

@@ -117,3 +117,22 @@ describe('external providers', () => {
     await expect(new ProviderStore(dir).add({ name: 'x', baseUrl: 'http://a.b', apiKey: 'k', models: ['m'] })).rejects.toThrow(/https/);
   });
 });
+
+describe('changes, undo and machine stats', () => {
+  const auth = { authorization: `Bearer ${admin}` };
+  it('shows what the file tools changed and puts it back', async () => {
+    const run = (name: string, args: object) => call(admin, { name, arguments: args, approved: true });
+    await run('write_file', { path: 'undo.txt', content: 'one' });
+    await run('edit_file', { path: 'undo.txt', old_text: 'one', new_text: 'two' });
+    const seen = (await app.inject({ url: '/api/agent/changes', headers: auth })).json().changes;
+    expect(seen).toContainEqual({ path: 'undo.txt', before: null, after: 'two' });
+    await app.inject({ method: 'POST', url: '/api/agent/undo', headers: auth });
+    expect((await run('read_file', { path: 'undo.txt' })).json().text).toMatch(/No such file/);
+  });
+  it('are for the admin only', async () => {
+    for (const url of ['/api/system', '/api/agent/changes']) {
+      expect((await app.inject({ url, headers: { authorization: `Bearer ${user}` } })).statusCode).toBe(403);
+    }
+    expect((await app.inject({ url: '/api/system', headers: auth })).json().ramTotal).toBeGreaterThan(0);
+  });
+});

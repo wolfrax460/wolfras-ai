@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MAX_SECONDS, record, toWav, type Recording } from '../lib/audio';
 import { uid } from '../lib/db';
 import { readFile } from '../lib/files';
-import { agentFolder, setAgentFolder } from '../lib/api';
 import { modelName } from '../lib/models';
 import { THINKING } from '../lib/request';
 import type { Attachment, Capabilities, ModelEntry, Settings, ThinkingLevel } from '../lib/types';
@@ -87,7 +86,7 @@ export function Composer(props: Props) {
     setReading(false);
   };
 
-  const canSend = props.ready && !props.generating && !reading && (!!text.trim() || files.length > 0);
+  const canSend = props.ready && !reading && (!!text.trim() || files.length > 0);
 
   const submit = async (value = text, attached = files) => {
     if (sending.current) return;
@@ -166,6 +165,13 @@ export function Composer(props: Props) {
               }}
             />
             <button className="round" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()}><Plus size={20} /></button>
+            <button
+              className="round" aria-label="Record voice message" disabled={!caps?.audio || !props.ready}
+              title={caps?.audio ? 'Record voice message' : 'This model has no audio input'}
+              onClick={() => void startRecording()}
+            >
+              <Mic size={18} />
+            </button>
             <textarea
               ref={area} rows={1} value={text} placeholder="Type a message..." aria-label="Message"
               onChange={(e) => setText(e.target.value)}
@@ -184,17 +190,16 @@ export function Composer(props: Props) {
                 }
               }}
             />
-            {props.onMode && <FolderButton apiKey={settings.apiKey} />}
             {props.onMode && (
               <select
                 className="model-picker" aria-label="Permission mode" title="What the AI may do without asking"
                 value={settings.permissionMode}
                 onChange={(e) => props.onMode!(e.target.value as Settings['permissionMode'])}
               >
-                <option value="ask">Ask first</option>
-                <option value="edits">Auto-edit files</option>
-                <option value="auto">Auto in sandbox</option>
-                <option value="plan">Plan only</option>
+                <option value="ask">Mode: Ask before changing files</option>
+                <option value="edits">Mode: Auto-edit files</option>
+                <option value="auto">Mode: Auto in sandbox</option>
+                <option value="plan">Mode: Plan only</option>
               </select>
             )}
             {(props.models.length > 0 || props.externalModels.length > 0) && (
@@ -223,7 +228,7 @@ export function Composer(props: Props) {
                 title={caps?.reasoning ? 'Thinking level' : 'This model does not support thinking'}
                 onClick={() => setMenu(!menu)}
               >
-                {level.label}
+                Thinking: {level.label}
               </button>
               {menu && (
                 <div className="menu up" role="menu">
@@ -236,17 +241,14 @@ export function Composer(props: Props) {
                 </div>
               )}
             </div>
-            <button
-              className="round" aria-label="Record voice message" disabled={!caps?.audio || !props.ready}
-              title={caps?.audio ? 'Record voice message' : 'This model has no audio input'}
-              onClick={() => void startRecording()}
-            >
-              <Mic size={18} />
-            </button>
-            {props.generating ? (
-              <button className="round send active" aria-label="Stop" onClick={props.onStop}><Square size={14} fill="currentColor" /></button>
-            ) : (
-              <button className={`round send ${canSend ? 'active' : ''}`} aria-label="Send" disabled={!canSend} onClick={() => void submit()}>
+            {props.generating && (
+              <button className="round stop" aria-label="Stop" title="Stop this reply" onClick={props.onStop}><Square size={14} fill="currentColor" /></button>
+            )}
+            {(!props.generating || canSend) && (
+              <button
+                className={`round send ${canSend ? 'active' : ''}`} aria-label="Send" title={props.generating ? 'Add to the queue' : 'Send'}
+                disabled={!canSend} onClick={() => void submit()}
+              >
                 <ArrowUp size={18} />
               </button>
             )}
@@ -254,23 +256,5 @@ export function Composer(props: Props) {
         )}
       </div>
     </div>
-  );
-}
-
-/** The folder on this computer the AI reads and edits. */
-function FolderButton({ apiKey }: { apiKey: string }) {
-  const [folder, setFolder] = useState('');
-  useEffect(() => {
-    agentFolder(apiKey).then((r) => setFolder(r.folder), () => {});
-  }, [apiKey]);
-  const pick = () => {
-    const next = prompt('Full path of the folder to work in (leave empty for the private workspace):', folder);
-    if (next === null) return;
-    setAgentFolder(apiKey, next).then((r) => setFolder(r.folder), (e: Error) => alert(e.message));
-  };
-  return (
-    <button type="button" className="thinking" aria-label="Working folder" title={folder || 'Private workspace'} onClick={pick}>
-      {folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'Folder'}
-    </button>
   );
 }

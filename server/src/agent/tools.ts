@@ -1,6 +1,7 @@
 /** The agent's tools: what the model is told, what needs the user's approval, and what runs. */
 import { AgentBrowser } from './browser.js';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import { runCode } from './code.js';
 import { WorkingFolder } from './folder.js';
 import { createShell, type Target } from './shell.js';
@@ -29,7 +30,11 @@ const always = () => true;
 
 export function createAgent(config: Config) {
   const folder = new WorkingFolder(config);
-  const files = new Workspace(() => folder.current());
+  /** Each changed file as it was before the first change, so it can be shown and put back. */
+  const journal = new Map<string, { name: string; before: Buffer | null }>();
+  const files = new Workspace(() => folder.current(), (file, name, before) => {
+    if (!journal.has(file)) journal.set(file, { name, before });
+  });
   /** Changing the user's own folder needs a yes; the agent's scratch folder does not. */
   const inUserFolder = () => folder.picked() !== null;
   const browser = new AgentBrowser({ dataDir: config.dataDir, headless: config.browserHeadless, executable: config.browserPath });
@@ -151,6 +156,31 @@ export function createAgent(config: Config) {
   }
 
   return {
+    changes: () =>
+      [...journal].flatMap(([file, { name, before }]) => {
+        const old = before?.toString('utf8') ?? null;
+        const now = existsSync(file) ? readFileSync(file, 'utf8') : null;
+        if (old === now) return [];
+        // A file from a folder used earlier is shown with its full path, so two "note.txt" stay apart.
+        const path = file.startsWith(realpathSync(folder.current()) + sep) ? name : file;
+        return [{ path, before: old?.slice(0, 200_000) ?? null, after: now?.slice(0, 200_000) ?? '' }];
+      }),
+    /** Puts back every file the file tools changed. Commands are not tracked. */
+    undo(): number {
+      let count = 0;
+      for (const [file, { before }] of journal) {
+        try {
+          if (before) writeFileSync(file, before);
+          else rmSync(file, { force: true });
+          count++;
+        } catch {
+          // The folder is gone (a removed drive, for example): nothing to put back there.
+        }
+      }
+      journal.clear();
+      return count;
+    },
+    stopAll: () => shell.close(),
     context,
     folder: () => folder.picked() ?? '',
     setFolder: (value: string) => folder.set(value),

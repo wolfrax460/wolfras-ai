@@ -104,9 +104,12 @@ export function createShell(options: ShellOptions, files: Workspace) {
   }
   const jobs = new Map<string, Job>();
   let next = 1;
+  const running = new Set<ChildProcess>();
 
   async function start(target: Target, command: string, seconds: number): Promise<Job> {
     const child = await launch(target, command, seconds);
+    running.add(child);
+    child.once('close', () => running.delete(child));
     let finish = () => {};
     const job: Job = { child, output: '', status: 'running', closed: new Promise((r) => (finish = r)) };
     const add = (d: Buffer) => (job.output = (job.output + d.toString()).slice(-LIMIT));
@@ -167,6 +170,7 @@ export function createShell(options: ShellOptions, files: Workspace) {
       kill(job.child);
       return report(job);
     },
-    close: () => jobs.forEach((j) => kill(j.child)),
+    /** Ends every command, including one a reply is waiting for. */
+    close: () => running.forEach(kill),
   };
 }
