@@ -36,11 +36,16 @@ interface RawProps {
 /** The model is still being read into memory. */
 export class ModelLoading extends Error {}
 
+export const MODEL_OFF = 'The offline model is off. Turn it on in Settings, Models, or pick an outside model.';
+
 export class Llama {
   private activeFile: string;
+  /** Off means nothing is sent that would make llama-server load a model. Not saved: every start begins the same. */
+  enabled: boolean;
 
   constructor(private readonly config: Config) {
     this.activeFile = join(config.dataDir, 'active-model.json');
+    this.enabled = !config.modelOnDemand;
   }
 
   fetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -95,6 +100,22 @@ export class Llama {
   async activeModel(): Promise<string | null> {
     const { router, data } = await this.raw();
     return router ? this.pick(data) : null;
+  }
+
+  /** On: the next capabilities() starts the load. Off: every loaded model leaves memory. */
+  async setEnabled(on: boolean): Promise<void> {
+    this.enabled = on;
+    if (on) return;
+    const { router, data } = await this.raw();
+    if (!router) return;
+    for (const m of data) {
+      if (m.status?.value && m.status.value !== 'unloaded') await this.manage('POST', '/models/unload', { model: m.id });
+    }
+  }
+
+  /** A single-model llama-server already has its model in memory, so there is nothing to hold back. */
+  async switchable(): Promise<boolean> {
+    return (await this.raw()).router;
   }
 
   async listModels(): Promise<{ router: boolean; models: ModelEntry[] }> {

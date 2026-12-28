@@ -33,6 +33,10 @@ The launcher opens Wolfras AI in its own window.
 - **Stop all:** stops the reply, clears the queue and ends running commands.
 - **Ctrl K:** search commands and chats. **Advanced:** CPU, RAM, disk and speed.
 
+## The offline model starts off
+
+On the flash disk, starting Wolfras AI does not load the model, so it uses no RAM for it. Outside APIs work straight away. To use the model on your disk, turn on **Settings, Models, Use the offline model**, or pick it in the model list. Turn it off to free the memory. A hosted server loads the model as before; set `MODEL_ON_DEMAND=true` to change that.
+
 ## Agent tools (admin key)
 
 Web search, page reading, HTTP requests, a separate browser with an empty profile, files in `data/workspace`, and JavaScript in a QuickJS sandbox. Clicking, typing and sending data ask you first. The tools cannot reach this computer or your local network. See Sandboxes for shell commands.

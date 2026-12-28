@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, KeyRound, Menu, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, KeyRound, Menu, Power, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { liveLabel, segmentsOf } from './lib/activity';
 import * as api from './lib/api';
@@ -15,7 +15,7 @@ import { ApprovalCard, Palette, Rail, TopBar, type Section } from './ui/Shell';
 import { Sidebar } from './ui/Sidebar';
 import { TaskHeader, type Todo } from './ui/TaskHeader';
 
-type Status = 'checking' | 'ok' | 'loading' | 'down' | 'unauthorized';
+type Status = 'checking' | 'ok' | 'loading' | 'off' | 'down' | 'unauthorized';
 
 const OUTSIDE_CAPS = { vision: true, audio: false, reasoning: false, tools: true, contextSize: null };
 
@@ -60,7 +60,9 @@ export function App({ initial }: { initial: Settings }) {
       setInfo(next);
       // Without the local model, only an outside model can answer.
       const outside = next.externalModels.includes(external.current);
-      setStatus(next.loading && !outside ? 'loading' : up || outside ? 'ok' : 'down');
+      setStatus(outside ? 'ok' : next.off ? 'off' : next.loading ? 'loading' : up ? 'ok' : 'down');
+      // With the offline model off, go straight to an outside one if there is one.
+      if (next.off && !outside && next.externalModels.length) update({ externalModel: next.externalModels[0]! });
       if (!up && !outside) setStatusText('The local model is not running. Start it, or pick an outside model.');
       // The model list needs llama-server.
       setModels(next.admin && up ? (await api.listModels(key)).models : []);
@@ -70,7 +72,7 @@ export function App({ initial }: { initial: Settings }) {
       setStatusText(unauthorized ? (e as Error).message : 'Server is not running or unreachable');
       if (unauthorized) setInfo(null);
     }
-  }, [key]);
+  }, [key, update]);
 
   useEffect(() => {
     // Wait for typing to stop before testing a new key.
@@ -103,6 +105,22 @@ export function App({ initial }: { initial: Settings }) {
     const timer = setInterval(() => void connect(), 3000);
     return () => clearInterval(timer);
   }, [status, connect]);
+
+  const switchLocal = useCallback(
+    async (on: boolean) => {
+      try {
+        await api.setLocalModel(key, on);
+        if (on) {
+          external.current = '';
+          update({ externalModel: '' });
+        }
+      } catch (e) {
+        alert((e as Error).message);
+      }
+      await connect();
+    },
+    [key, update, connect],
+  );
 
   // Outside models are assumed to see images and call tools; their thinking is not ours to set.
   const outside = !!info?.externalModels.includes(settings.externalModel);
@@ -269,8 +287,12 @@ export function App({ initial }: { initial: Settings }) {
       models={info?.admin ? models : []}
       onPickModel={(id) => {
         update({ externalModel: id.includes('::') ? id : '' });
-        if (id && !id.includes('::')) void api.modelAction(key, 'load', id).then(connect, connect);
+        if (id && !id.includes('::')) {
+          external.current = '';
+          void api.modelAction(key, 'load', id).then(connect, connect);
+        }
       }}
+      localOff={!!info?.off}
       onAddApi={info?.admin ? () => openSettings('Models') : undefined}
       onThinking={(thinking) => update({ thinking })}
       onSend={(text, files) => {
@@ -300,6 +322,21 @@ export function App({ initial }: { initial: Settings }) {
             <p>From a flash disk this can take several minutes. Keep the black window open.</p>
             {queue.length > 0 && <p>Your message is queued and will send by itself.</p>}
           </div>
+        </div>
+      )}
+      {status === 'off' && (
+        <div className="banner" role="status">
+          <Power size={16} />
+          <div>
+            <strong>The offline model is off</strong>
+            <p>{info?.admin ? 'It uses no memory. Turn it on, or add an API key for an outside model.' : 'Ask the owner to turn it on.'}</p>
+          </div>
+          {info?.admin && (
+            <>
+              <button onClick={() => void switchLocal(true)}>Turn on</button>
+              <button onClick={() => openSettings('Models')}>Add API key</button>
+            </>
+          )}
         </div>
       )}
       {status === 'unauthorized' && (
@@ -439,6 +476,8 @@ export function App({ initial }: { initial: Settings }) {
       {settingsTab && (
         <SettingsModal
           start={settingsTab}
+          localOn={!info?.off}
+          onLocal={(on) => void switchLocal(on)}
           settings={settings}
           update={update}
           caps={caps}

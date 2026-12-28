@@ -188,3 +188,4 @@ export const systemStats = (key: string) => json<SystemStats>('/api/system', key
 export const agentChanges = (key: string) => json<{ changes: FileChange[] }>('/api/agent/changes', key);
 export const agentUndo = (key: string) => json<{ restored: number }>('/api/agent/undo', key, { method: 'POST' });
 export const agentStop = (key: string) => json('/api/agent/stop', key, { method: 'POST' });
+export const setLocalModel = (key: string, on: boolean) => json('/api/local-model', key, { method: 'POST', json: { on } });

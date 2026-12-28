@@ -155,7 +155,11 @@ export function ModelsTab(props: SettingsProps) {
       <Row title="Show model modalities & capabilities in models selector" help="Show the vision, audio, reasoning and tools icons on model rows.">
         <Toggle label="Show model capabilities" checked={s.showCapabilities} onChange={(v) => update({ showCapabilities: v })} />
       </Row>
-      {props.admin ? <><Providers {...props} /><Manager {...props} /></> : <p className="help">Signed-in users see one model, Wolfras AI. Enter the admin key in General to manage models.</p>}
+      {props.admin ? <>
+        <Row title="Use the offline model" help="On: the model on your disk is loaded into RAM. Off: it uses no memory and only outside APIs answer. It starts off each time you open the app.">
+          <Toggle label="Use the offline model" checked={props.localOn} onChange={props.onLocal} />
+        </Row>
+        <Providers {...props} /><Manager {...props} /></> : <p className="help">Signed-in users see one model, Wolfras AI. Enter the admin key in General to manage models.</p>}
     </>
   );
 }

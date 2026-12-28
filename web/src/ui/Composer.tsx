@@ -20,6 +20,8 @@ interface Props {
   /** Set when the agent tools are available. */
   onMode?: (mode: Settings['permissionMode']) => void;
   onPickModel: (id: string) => void;
+  /** The offline model is switched off. */
+  localOff?: boolean;
   /** Set for the admin: opens the form for an outside API. */
   onAddApi?: () => void;
   onThinking: (level: ThinkingLevel) => void;
@@ -207,13 +209,14 @@ export function Composer(props: Props) {
             {(props.models.length > 0 || props.externalModels.length > 0 || props.onAddApi) && (
               <select
                 className="model-picker" aria-label="Model"
-                value={props.externalModels.includes(settings.externalModel) ? settings.externalModel : (props.models.find((m) => m.active)?.id ?? '')}
+                value={props.externalModels.includes(settings.externalModel) ? settings.externalModel : props.localOff ? '' : (props.models.find((m) => m.active)?.id ?? '')}
                 onChange={(e) => (e.target.value === '+api' ? props.onAddApi?.() : props.onPickModel(e.target.value))}
               >
-                {!props.models.length && <option value="">Wolfras AI (local)</option>}
+                {props.localOff ? <option value="" disabled>Offline model is off</option> : !props.models.length && <option value="">Wolfras AI (local)</option>}
                 {props.models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {modelName(m.id, settings.modelNames)}
+                    {props.localOff ? ' (turn on)' : ''}
                     {settings.showCapabilities ? `${m.vision ? ' 👁' : ''}${m.audio ? ' 🎤' : ''}${m.active && caps?.reasoning ? ' 🧠' : ''}${m.active && caps?.tools ? ' 🔧' : ''}` : ''}
                   </option>
                 ))}

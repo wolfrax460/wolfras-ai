@@ -16,6 +16,8 @@ export interface SettingsProps {
   onModelsChanged: () => void;
   onClose: () => void;
   start?: Tab;
+  localOn: boolean;
+  onLocal: (on: boolean) => void;
 }
 
 export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Voice' | 'Data' | 'Developer';
@@ -23,7 +25,7 @@ export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Voice' | 'Data' | 'De
 const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
   { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'theme light dark system send message on enter show statistics speed token api key system message' },
   { id: 'Chat', icon: <MessageSquare size={15} />, keywords: 'conversation tabs attachments parse pdf as image dpi show work in progress disable automatic scroll title llm' },
-  { id: 'Models', icon: <Package size={15} />, keywords: 'external api key provider openai anthropic gemini openrouter search hugging face models names short detailed raw group by family modalities capabilities download manager' },
+  { id: 'Models', icon: <Package size={15} />, keywords: 'offline local model turn on off memory ram external api key provider openai anthropic gemini openrouter search hugging face models names short detailed raw group by family modalities capabilities download manager' },
   { id: 'MCP', icon: <Paperclip size={15} />, keywords: 'agent web search internet browser files code mcp server url add tools browser javascript current time search chats' },
   { id: 'Voice', icon: <Mic size={15} />, keywords: 'transcription transcribe voice messages boost quiet speech noise suppression echo cancellation automatic gain microphone' },
   { id: 'Data', icon: <Database size={15} />, keywords: 'import export delete all backup conversations settings zip jsonl' },

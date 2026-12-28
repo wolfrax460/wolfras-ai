@@ -489,6 +489,34 @@ await step('shows the banner when the server is down, and Retry recovers', async
   await page.getByText('Server unavailable').waitFor({ state: 'detached' });
 });
 
+await step('the offline model stays off until it is turned on', async () => {
+  const lazyDir = mkdtempSync(join(tmpdir(), 'wai-lazy-'));
+  const key = new KeyStore(lazyDir).create('me', true).key;
+  const model = await startFake({ router: true, loadMs: 500 });
+  const lazy = buildApp(loadConfig({ DATA_DIR: lazyDir, LLAMA_URL: model.url, MODEL_ON_DEMAND: 'true' }), () => {});
+  const address = await lazy.listen({ host: '127.0.0.1', port: 0 });
+  const fresh = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  const tab = await fresh.newPage();
+  watch(tab);
+  await tab.goto(`${address}/#key=${key}`);
+  await tab.getByText('The offline model is off').waitFor();
+  await tab.screenshot({ path: join(shots, 'model-off.png') });
+  assert.ok(!model.requests.some((r) => r.path === '/models/load' || r.path.startsWith('/props')));
+  await tab.getByRole('button', { name: 'Settings', exact: true }).click();
+  await tab.getByRole('dialog').getByRole('button', { name: 'Models' }).click();
+  await tab.getByRole('switch', { name: 'Use the offline model' }).click();
+  await tab.getByRole('button', { name: 'Close settings' }).click();
+  await tab.getByText('Loading the model').waitFor();
+  await tab.getByText('Loading the model').waitFor({ state: 'detached', timeout: 15_000 });
+  await tab.getByRole('textbox', { name: 'Message', exact: true }).fill('hello now');
+  await tab.keyboard.press('Enter');
+  await tab.getByText('You said: hello now').waitFor();
+  await fresh.close();
+  await lazy.close();
+  model.server.close();
+  rmSync(lazyDir, { recursive: true, force: true });
+});
+
 await step('no page errors', async () => assert.deepEqual(problems, []));
 
 await browser.close();

@@ -27,6 +27,8 @@ export interface Config {
   rootDir: string;
   allowHostShell: boolean;
   commandTimeoutSeconds: number;
+  /** The offline model stays out of memory until the admin turns it on. */
+  modelOnDemand: boolean;
 }
 
 function int(value: string | undefined, fallback: number, min = 1): number {
@@ -63,6 +65,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     braveKey: env.BRAVE_API_KEY || '',
     rootDir: root,
     allowHostShell: env.ALLOW_HOST_SHELL === 'true',
+    // The launcher sets OPEN_APP, so on a flash disk this is the default. A hosted server loads as before.
+    modelOnDemand: (env.MODEL_ON_DEMAND || env.OPEN_APP) === 'true',
     commandTimeoutSeconds: int(env.COMMAND_TIMEOUT_SECONDS, 120),
   };
 }

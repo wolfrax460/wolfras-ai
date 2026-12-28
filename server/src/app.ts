@@ -8,7 +8,7 @@ import { BadRequest, buildExternalBody, buildUpstreamBody, PUBLIC_MODEL, publicE
 import type { Config } from './config.js';
 import { KeyStore, type KeyRecord } from './keys.js';
 import { QueueFullError, RateLimiter, RequestQueue } from './limits.js';
-import { Llama, ModelLoading } from './llama.js';
+import { Llama, MODEL_OFF, ModelLoading } from './llama.js';
 import { adjustFor, ProviderStore } from './providers.js';
 import { callTool, listTools, readTarget } from './mcp.js';
 import { BlockedUrl } from './safefetch.js';
@@ -131,6 +131,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     const externalModels = admin ? providers.modelIds() : [];
     const base = { model: PUBLIC_MODEL, admin, maxTokens: config.maxTokens, maxBodyBytes: config.maxBodyBytes, externalModels, agent: admin && config.agentEnabled };
     try {
+      if (!llama.enabled && (await llama.switchable())) return { ...base, capabilities: null, off: true };
       return { ...base, capabilities: await llama.capabilities() };
     } catch (error) {
       if (error instanceof ModelLoading) return { ...base, capabilities: null, loading: true };
@@ -179,6 +180,11 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         } catch {
           return { status: 502, message: `Could not reach ${outside.provider.name}` };
         }
+      }
+      try {
+        if (!llama.enabled && (await llama.switchable())) return { status: 409, message: MODEL_OFF };
+      } catch {
+        return { status: 503, message: 'Server is not running or unreachable' };
       }
       try {
         release = await queue.acquire(req.key!.id, gone.signal);
@@ -268,6 +274,12 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     }
   });
 
+  app.post<{ Body: { on?: unknown } }>('/api/local-model', { onRequest: adminOnly }, async (req, reply) => {
+    const on = req.body?.on;
+    if (typeof on !== 'boolean') throw new BadRequest('"on" must be true or false');
+    return upstreamAction(reply, () => llama.setEnabled(on));
+  });
+
   app.post<{ Body: { model?: unknown } }>('/api/models/load', { onRequest: adminOnly }, async (req, reply) => {
     const model = modelId(req.body?.model);
     return upstreamAction(reply, async () => {
@@ -276,12 +288,17 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       if (!target) throw new Error('Unknown model');
       if (target.status !== 'loaded' && target.status !== 'sleeping') await llama.manage('POST', '/models/load', { model });
       llama.setActive(model);
+      llama.enabled = true;
     });
   });
 
   app.post<{ Body: { model?: unknown } }>('/api/models/unload', { onRequest: adminOnly }, async (req, reply) => {
     const model = modelId(req.body?.model);
-    return upstreamAction(reply, () => llama.manage('POST', '/models/unload', { model }));
+    return upstreamAction(reply, async () => {
+      // Unloading the model in use also switches it off, or the app would load it straight back.
+      if (model === (await llama.activeModel())) llama.enabled = false;
+      await llama.manage('POST', '/models/unload', { model });
+    });
   });
 
   app.post<{ Body: { model?: unknown } }>('/api/models/download', { onRequest: adminOnly }, async (req, reply) => {
@@ -337,6 +354,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   for (const path of ['/v1/embeddings', '/v1/rerank', '/tokenize', '/detokenize']) {
     app.post(path, { onRequest: adminOnly }, async (req, reply) => {
       if (typeof req.body !== 'object' || !req.body) throw new BadRequest('Body must be a JSON object');
+      if (!llama.enabled) return fail(reply, 409, MODEL_OFF);
       try {
         const model = await llama.activeModel();
         const res = await llama.fetch(path, {

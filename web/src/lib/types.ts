@@ -116,6 +116,8 @@ export interface ServerInfo {
   agent: boolean;
   /** The local model is still being read into memory. */
   loading?: boolean;
+  /** The offline model is switched off, so it uses no memory. */
+  off?: boolean;
 }
 
 export interface ModelEntry {
