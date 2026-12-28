@@ -136,3 +136,12 @@ describe('changes, undo and machine stats', () => {
     expect((await app.inject({ url: '/api/system', headers: auth })).json().ramTotal).toBeGreaterThan(0);
   });
 });
+
+describe('what the model is told', () => {
+  it('knows it is online, and does not claim a sandbox it does not have', async () => {
+    const text = (await app.inject({ url: '/api/agent/context', headers: { authorization: `Bearer ${admin}` } })).json().text;
+    expect(text).toContain('You have internet access');
+    expect(text).toContain('You have no shell here');
+    expect(text).not.toContain('inside a sandbox)');
+  });
+});
