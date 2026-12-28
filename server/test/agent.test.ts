@@ -168,3 +168,29 @@ describe('provider differences', () => {
     expect(added.models).toEqual(['claude-x']);
   });
 });
+
+describe('fetching a model list', () => {
+  const store = new ProviderStore(mkdtempSync(join(tmpdir(), 'wai-fetch-')));
+  const answers = (status: number, data: unknown, seen: string[] = []) =>
+    (async (url: string, init: RequestInit) => {
+      seen.push(`${url} ${(init.headers as Record<string, string>).authorization}`);
+      return Response.json(data, { status });
+    }) as typeof fetch;
+
+  it('cleans up a pasted name and reads the list', async () => {
+    const added = await store.add({ name: ' my provider\u200b ', baseUrl: ' https://a.example/v1/ ', apiKey: ' k ' }, answers(200, { data: [{ id: 'b' }, { id: 'a' }] }));
+    expect(added).toMatchObject({ name: 'my-provider', baseUrl: 'https://a.example/v1', apiKey: 'k', models: ['a', 'b'] });
+  });
+  it('uses the saved address for a saved key, and keeps the key when only models change', async () => {
+    const seen: string[] = [];
+    expect(await store.available({ name: 'my-provider' }, answers(200, [{ id: 'c' }], seen))).toEqual(['c']);
+    expect(seen).toEqual(['https://a.example/v1/models Bearer k']);
+    expect(await store.add({ name: 'my-provider', models: ['c'] })).toMatchObject({ apiKey: 'k', models: ['c'] });
+    await expect(store.add({ name: 'my-provider', baseUrl: 'https://evil.example/v1', models: ['c'] })).rejects.toThrow(/API key/);
+  });
+  it('says what is wrong', async () => {
+    const target = { baseUrl: 'https://a.example', apiKey: 'k' };
+    await expect(store.available(target, answers(401, {}))).rejects.toThrow(/refused the API key/);
+    await expect(store.available(target, answers(404, {}))).rejects.toThrow(/end in \/v1/);
+  });
+});

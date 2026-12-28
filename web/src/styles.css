@@ -250,6 +250,10 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .segmented { display: flex; background: var(--field); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
 .segmented button { padding: 7px 10px; display: flex; }
 .segmented button[aria-checked='true'] { background: var(--raised); }
+.picks { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.picks-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.picks ul { list-style: none; margin: 0; padding: 4px 8px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.picks li label { display: flex; gap: 8px; align-items: center; padding: 3px 0; overflow-wrap: anywhere; }
 .model { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .model > span:last-child:not(:first-child) { display: flex; gap: 6px; align-items: center; }
 .caps { display: inline-flex; gap: 5px; margin-left: 8px; color: var(--muted); }

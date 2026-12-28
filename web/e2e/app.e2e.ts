@@ -302,10 +302,15 @@ await step('an API key can be added from the model picker', async () => {
   await page.getByRole('combobox', { name: 'Model' }).selectOption('+api');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('heading', { name: 'External APIs' }).waitFor();
-  await dialog.getByLabel('Provider name').fill('mine');
+  await dialog.getByLabel('Provider name').fill(' mine ');
   await dialog.getByLabel('Base URL').fill(`${outside.url}/v1`);
   await dialog.getByLabel('Provider API key').fill('sk-mine');
+  await dialog.getByRole('button', { name: 'Fetch models' }).click();
+  await dialog.getByRole('textbox', { name: 'Filter models' }).waitFor();
+  await page.screenshot({ path: join(shots, 'fetch-models.png') });
+  await dialog.locator('.picks').getByRole('button', { name: 'Choose all shown' }).click();
   await dialog.getByLabel('Models (optional)').fill('tiny-model');
+  await dialog.locator('.picks').getByRole('button', { name: 'Clear shown' }).click();
   await dialog.getByRole('button', { name: 'Add provider' }).click();
   await dialog.locator('.model', { hasText: 'mine' }).waitFor();
   await page.screenshot({ path: join(shots, 'api-key.png') });

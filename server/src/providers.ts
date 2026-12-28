@@ -35,6 +35,42 @@ export function adjustFor(baseUrl: string, body: Record<string, unknown>): Recor
   return out;
 }
 
+const MAX_MODELS = 1000;
+
+function checkTarget(baseUrl: unknown, apiKey: unknown): { base: string; key: string } {
+  const text = typeof baseUrl === 'string' ? baseUrl.trim() : '';
+  const url = URL.canParse(text) ? new URL(text) : null;
+  // Plain http is safe only when the key never leaves this computer.
+  const local = !!url && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (!url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
+    throw new BadRequest('The base URL must start with https:// (http:// only for localhost)');
+  }
+  if (typeof apiKey !== 'string' || (!local && !apiKey.trim())) throw new BadRequest('An API key is required');
+  return { base: text.replace(/\/+$/, ''), key: apiKey.trim() };
+}
+
+/** Says what went wrong in words that point to the field to fix. */
+async function fetchModels(base: string, key: string, fetcher: typeof fetch): Promise<string[]> {
+  const typed = 'You can also type the model names yourself.';
+  let res: Response;
+  try {
+    res = await fetcher(`${base}/models`, { headers: listHeaders(base, key), redirect: 'error', signal: AbortSignal.timeout(20_000) });
+  } catch {
+    throw new BadRequest(`Could not reach ${new URL(base).host}. Check the base URL and your internet connection.`);
+  }
+  if (res.status === 401 || res.status === 403) throw new BadRequest(`The provider refused the API key (${res.status}).`);
+  if (res.status === 404) throw new BadRequest(`No model list at ${base}/models. Check that the base URL is right; many end in /v1. ${typed}`);
+  if (!res.ok) throw new BadRequest(`The provider answered ${res.status} to the model list. ${typed}`);
+  const data = (await res.json().catch(() => null)) as unknown;
+  const rows = Array.isArray(data) ? data : ((data as { data?: unknown; models?: unknown } | null)?.data ?? (data as { models?: unknown } | null)?.models);
+  const ids = (Array.isArray(rows) ? (rows as ({ id?: unknown; name?: unknown } | string)[]) : []).flatMap((m) => {
+    const id = typeof m === 'string' ? m : (m?.id ?? m?.name);
+    return typeof id === 'string' && id ? [id] : [];
+  });
+  if (!ids.length) throw new BadRequest(`The provider sent no models. ${typed}`);
+  return [...new Set(ids)].sort().slice(0, MAX_MODELS);
+}
+
 export class ProviderStore {
   private readonly file: string;
 
@@ -68,27 +104,34 @@ export class ProviderStore {
     return at > 0 && provider?.models.includes(model) ? { provider, model } : undefined;
   }
 
+  /**
+   * The models a provider offers. With a saved provider's name, its own URL and key are used,
+   * so a stored key can never be sent to an address typed into the request.
+   */
+  async available(input: unknown, fetcher: typeof fetch = fetch): Promise<string[]> {
+    const { name, baseUrl, apiKey } = (input ?? {}) as Record<string, unknown>;
+    if (typeof name === 'string' && baseUrl === undefined) {
+      const saved = this.list().find((p) => p.name === name);
+      if (!saved) throw new BadRequest('That provider is not set up');
+      return fetchModels(saved.baseUrl, saved.apiKey, fetcher);
+    }
+    const target = checkTarget(baseUrl, apiKey);
+    return fetchModels(target.base, target.key, fetcher);
+  }
+
   async add(input: unknown, fetcher: typeof fetch = fetch): Promise<Provider> {
     const { name, baseUrl, apiKey, models } = (input ?? {}) as Record<string, unknown>;
-    if (typeof name !== 'string' || !/^[\w.-]{1,30}$/.test(name)) throw new BadRequest('Name: letters, numbers, dot or dash');
-    const url = typeof baseUrl === 'string' && URL.canParse(baseUrl) ? new URL(baseUrl) : null;
-    // Plain http is safe only when the key never leaves this computer.
-    const local = !!url && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-    if (typeof baseUrl !== 'string' || !url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
-      throw new BadRequest('The base URL must start with https:// (http:// only for localhost)');
-    }
-    if (typeof apiKey !== 'string' || (!local && !apiKey.trim())) throw new BadRequest('An API key is required');
-    const base = baseUrl.replace(/\/+$/, '');
+    // Spaces and odd characters, often invisible ones from copying, become dashes.
+    const clean = typeof name === 'string' ? name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) : '';
+    if (!clean) throw new BadRequest('Give the provider a name');
+    const saved = this.list().find((p) => p.name === clean);
+    // Changing the model list of a saved provider does not need its key typed again.
+    const keep = !!saved && !apiKey && (baseUrl === undefined || baseUrl === saved.baseUrl);
+    const target = keep ? { base: saved.baseUrl, key: saved.apiKey } : checkTarget(baseUrl, apiKey);
     let ids = Array.isArray(models) ? models.filter((m): m is string => typeof m === 'string' && !!m.trim()).map((m) => m.trim()) : [];
-    if (!ids.length) {
-      // No list given: ask the provider.
-      const res = await fetcher(`${base}/models`, { headers: listHeaders(base, apiKey.trim()), signal: AbortSignal.timeout(15_000) }).catch(() => null);
-      const data = res?.ok ? ((await res.json().catch(() => null)) as { data?: { id?: string }[] } | null) : null;
-      ids = (data?.data ?? []).flatMap((m) => (m.id ? [m.id] : []));
-      if (!ids.length) throw new BadRequest('Could not list the models. Check the URL and key, or type the model names yourself.');
-    }
-    const provider = { name, baseUrl: base, apiKey: apiKey.trim(), models: ids.slice(0, 200) };
-    this.save([...this.list().filter((p) => p.name !== name), provider]);
+    if (!ids.length) ids = await fetchModels(target.base, target.key, fetcher);
+    const provider = { name: clean, baseUrl: target.base, apiKey: target.key, models: [...new Set(ids)].slice(0, MAX_MODELS) };
+    this.save([...this.list().filter((p) => p.name !== clean), provider]);
     return provider;
   }
 

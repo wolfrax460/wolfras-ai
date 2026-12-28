@@ -189,3 +189,5 @@ export const agentChanges = (key: string) => json<{ changes: FileChange[] }>('/a
 export const agentUndo = (key: string) => json<{ restored: number }>('/api/agent/undo', key, { method: 'POST' });
 export const agentStop = (key: string) => json('/api/agent/stop', key, { method: 'POST' });
 export const setLocalModel = (key: string, on: boolean) => json('/api/local-model', key, { method: 'POST', json: { on } });
+export const providerModels = (key: string, target: { name: string } | { baseUrl: string; apiKey: string }) =>
+  json<{ models: string[] }>('/api/providers/models', key, { method: 'POST', json: target });

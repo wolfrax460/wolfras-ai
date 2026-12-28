@@ -42,6 +42,7 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
     };
 
     if (path === '/health') return json({ status: 'ok' });
+    if (path === '/v1/models') return json({ data: [{ id: 'big-model' }, { id: 'tiny-model' }] });
     if (path === '/props') {
       return json({
         model_path: '/secret/path/model.gguf',

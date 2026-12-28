@@ -374,6 +374,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   // ---- Outside providers: admin only; keys are never sent back ----
   const summary = () => ({ providers: providers.list().map((p) => ({ name: p.name, baseUrl: p.baseUrl, models: p.models })) });
   app.get('/api/providers', { onRequest: adminOnly }, async () => summary());
+  app.post('/api/providers/models', { onRequest: adminOnly }, async (req) => ({ models: await providers.available(req.body) }));
   app.post('/api/providers', { onRequest: adminOnly }, async (req) => {
     await providers.add(req.body);
     return summary();

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as api from '../lib/api';
+import { ModelPicks } from './ModelPicks';
 import type { SettingsProps } from './Settings';
 
 const PRESETS: [string, string][] = [
@@ -19,6 +20,28 @@ export function Providers({ settings: s, onModelsChanged }: SettingsProps) {
   const [providers, setProviders] = useState<api.Provider[]>([]);
   const [form, setForm] = useState(EMPTY);
   const [note, setNote] = useState('');
+  // The model list fetched for the form, or for a saved provider being edited.
+  const [offered, setOffered] = useState<{ provider: string | null; models: string[] } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+
+  const fetchList = async (provider: api.Provider | null) => {
+    setNote('Fetching models...');
+    setOffered(null);
+    try {
+      const target = provider ? { name: provider.name } : { baseUrl: form.baseUrl, apiKey: form.apiKey };
+      const { models } = await api.providerModels(s.apiKey, target);
+      const already = provider ? provider.models : form.models.split(',').map((m) => m.trim());
+      setPicked(new Set(already.filter((m) => models.includes(m))));
+      setOffered({ provider: provider?.name ?? null, models });
+      setNote('');
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  const closeList = () => {
+    setOffered(null);
+    setPicked(new Set());
+  };
 
   useEffect(() => {
     api.listProviders(s.apiKey).then((r) => setProviders(r.providers), (e: Error) => setNote(e.message));
@@ -46,14 +69,33 @@ export function Providers({ settings: s, onModelsChanged }: SettingsProps) {
       {providers.map((p) => (
         <div key={p.name} className="model">
           <span>{p.name}<small>{p.baseUrl} · {p.models.length} models</small></span>
-          <button className="button danger" onClick={() => confirm(`Remove ${p.name}?`) && void change(() => api.removeProvider(s.apiKey, p.name), () => {})}>Remove</button>
+          <span>
+            <button className="button" onClick={() => void fetchList(p)}>Choose models</button>
+            <button className="button danger" onClick={() => confirm(`Remove ${p.name}?`) && void change(() => api.removeProvider(s.apiKey, p.name), closeList)}>Remove</button>
+          </span>
+          {offered?.provider === p.name && (
+            <div className="wide">
+              <ModelPicks models={offered.models} picked={picked} onChange={setPicked} />
+              <button
+                className="button primary" disabled={!picked.size}
+                onClick={() => void change(() => api.addProvider(s.apiKey, { name: p.name, models: [...picked] }), closeList)}
+              >
+                Save models
+              </button>
+              <button className="button" onClick={closeList}>Cancel</button>
+            </div>
+          )}
         </div>
       ))}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          const models = form.models.split(',').map((m) => m.trim()).filter(Boolean);
-          void change(() => api.addProvider(s.apiKey, { ...form, models }), () => setForm(EMPTY));
+          const typed = form.models.split(',').map((m) => m.trim()).filter(Boolean);
+          const models = offered?.provider === null && picked.size ? [...picked] : typed;
+          void change(() => api.addProvider(s.apiKey, { ...form, models }), () => {
+            setForm(EMPTY);
+            closeList();
+          });
         }}
       >
         <label className="field">
@@ -78,6 +120,10 @@ export function Providers({ settings: s, onModelsChanged }: SettingsProps) {
         <label className="field"><span className="row-title">Provider API key</span>
           <input type="password" required={!/^http:\/\/(127\.0\.0\.1|localhost)/.test(form.baseUrl)} autoComplete="off" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
         </label>
+        <div className="field">
+          <button type="button" className="button" disabled={!form.baseUrl} onClick={() => void fetchList(null)}>Fetch models</button>
+          {offered?.provider === null && <ModelPicks models={offered.models} picked={picked} onChange={setPicked} />}
+        </div>
         <label className="field"><span className="row-title">Models (optional)</span>
           <input value={form.models} placeholder="Comma separated. Leave empty to ask the provider." onChange={(e) => setForm({ ...form, models: e.target.value })} />
         </label>
