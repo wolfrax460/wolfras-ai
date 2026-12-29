@@ -10,6 +10,7 @@ import { KeyStore, type KeyRecord } from './keys.js';
 import { QueueFullError, RateLimiter, RequestQueue } from './limits.js';
 import { Llama, MODEL_OFF, ModelLoading } from './llama.js';
 import { adjustFor, ProviderStore } from './providers.js';
+import { report } from './agent/report.js';
 import { callTool, listTools, readTarget } from './mcp.js';
 import { BlockedUrl } from './safefetch.js';
 import { systemStats } from './system.js';
@@ -388,13 +389,14 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
 
   // ---- Agent tools: they act from this computer, so admin only ----
   if (config.agentEnabled) {
-    app.get('/api/agent/changes', { onRequest: adminOnly }, async () => ({ changes: agent.changes() }));
+    app.get<{ Querystring: { folder?: string } }>('/api/agent/changes', { onRequest: adminOnly }, async (req) =>
+      inChat(req.query.folder, () => ({ changes: agent.changes() })));
     app.post('/api/agent/undo', { onRequest: adminOnly }, async () => ({ restored: agent.undo() }));
     app.post('/api/agent/stop', { onRequest: adminOnly }, async () => {
       agent.stopAll();
       return { success: true };
     });
-    app.get('/api/agent/folder', { onRequest: adminOnly }, async () => ({ folder: agent.folder() }));
+    app.get('/api/agent/folder', { onRequest: adminOnly }, async () => ({ folder: agent.home(), chosen: agent.chosen() }));
     app.post<{ Body: { folder?: unknown } }>('/api/agent/folder', { onRequest: adminOnly }, async (req, reply) => {
       if (typeof req.body?.folder !== 'string') throw new BadRequest('"folder" is required');
       try {
@@ -403,24 +405,81 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         if (error instanceof ToolError) return fail(reply, 400, error.message);
         throw error;
       }
-      return { folder: agent.folder() };
+      return { folder: agent.home(), chosen: true };
     });
-    app.get('/api/agent/context', { onRequest: adminOnly }, async () => ({ text: agent.context() }));
+    /** Runs in the chat's own folder, when it has one. */
+    const inChat = async <T>(folder: unknown, run: () => T | Promise<T>): Promise<T> => {
+      try {
+        return await agent.within(typeof folder === 'string' ? folder : undefined, run);
+      } catch (error) {
+        if (error instanceof ToolError) throw new BadRequest(error.message);
+        throw error;
+      }
+    };
+    app.get<{ Querystring: { folder?: string } }>('/api/agent/context', { onRequest: adminOnly }, async (req) =>
+      inChat(req.query.folder, () => ({ text: agent.context() })));
+    app.get<{ Querystring: { folder?: string; path?: string; filter?: string } }>('/api/files', { onRequest: adminOnly }, async (req) =>
+      inChat(req.query.folder, () =>
+        req.query.filter ? { matches: agent.names(req.query.filter) } : { entries: agent.list(req.query.path ?? '') }));
+    app.get<{ Querystring: { folder?: string; path?: string } }>('/api/files/content', { onRequest: adminOnly }, async (req) =>
+      inChat(req.query.folder, () => ({ text: agent.read(req.query.path ?? '') })));
+    app.post<{ Body: { id?: unknown; title?: unknown } }>('/api/agent/chat-folder', { onRequest: adminOnly }, async (req) => {
+      const { id, title } = req.body ?? {};
+      if (typeof id !== 'string' || typeof title !== 'string') throw new BadRequest('"id" and "title" are required');
+      return { folder: agent.createFolder(id, title) };
+    });
+    app.post<{ Body: { folder?: unknown; id?: unknown; title?: unknown; markdown?: unknown } }>(
+      '/api/agent/transcript',
+      { onRequest: adminOnly },
+      async (req) => {
+        const { folder, id, title, markdown } = req.body ?? {};
+        if (typeof id !== 'string' || typeof title !== 'string' || typeof markdown !== 'string') throw new BadRequest('"id", "title" and "markdown" are required');
+        return inChat(folder, () => ({ file: agent.transcript(id, title, markdown) }));
+      },
+    );
+    app.get('/api/terminal', { onRequest: adminOnly }, async () => ({ shells: agent.shells() }));
+    // Output is sent as it arrives. The last line, after a record separator, says where it ended.
+    app.post<{ Body: { target?: unknown; command?: unknown; cwd?: unknown; root?: unknown; folder?: unknown } }>(
+      '/api/terminal',
+      { onRequest: adminOnly },
+      async (req, reply) => {
+        const { target, command, cwd, root, folder } = req.body ?? {};
+        if (typeof command !== 'string' || !command.trim()) throw new BadRequest('"command" is required');
+        const stop = new AbortController();
+        reply.hijack();
+        reply.raw.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+        reply.raw.on('close', () => stop.abort());
+        const send = (text: string) => void (text && !reply.raw.writableEnded && reply.raw.write(text));
+        let end = { code: -1 as number | null, cwd: typeof cwd === 'string' ? cwd : '' };
+        try {
+          end = await agent.within(typeof folder === 'string' ? folder : undefined, () =>
+            agent.terminal(target, command, end.cwd, root === true, send, stop.signal));
+        } catch (error) {
+          send((error as Error).message);
+        }
+        reply.raw.end(`\x1e${JSON.stringify(end)}`);
+      },
+    );
+
     app.get('/api/agent/tools', { onRequest: adminOnly }, async () => ({ tools: agent.definitions() }));
-    app.post<{ Body: { name?: unknown; arguments?: unknown; approved?: unknown } }>(
+    app.post<{ Body: { name?: unknown; arguments?: unknown; approved?: unknown; folder?: unknown } }>(
       '/api/agent/call',
       { onRequest: adminOnly },
       async (req) => {
-        const { name, arguments: args, approved } = req.body ?? {};
+        const { name, arguments: args, approved, folder } = req.body ?? {};
         const input = typeof args === 'object' && args ? (args as Record<string, unknown>) : {};
         if (typeof name !== 'string') throw new BadRequest('"name" is required');
-        if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true, sandboxed: agent.isSandboxed(name, input), edit: agent.isEdit(name) };
-        try {
-          return { text: await agent.call(name, input, approved === true) };
-        } catch (error) {
-          const message = error instanceof ToolError || error instanceof BlockedUrl ? error.message : ((error as Error).message ?? 'failed').split('\n')[0];
-          return { text: `Error: ${message}` };
-        }
+        return inChat(folder, async () => {
+          if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true, sandboxed: agent.isSandboxed(name, input), edit: agent.isEdit(name) };
+          try {
+            return { text: await agent.call(name, input, approved === true) };
+          } catch (error) {
+            const message = (error as Error).message ?? 'failed';
+            if (message.startsWith('FAILED:')) return { text: message };
+            const ours = error instanceof ToolError || error instanceof BlockedUrl;
+            return { text: report(`the ${name} tool`, `Error: ${message}`, 'Nothing was retried.', ours ? { why: message, side: 'A rule of this app, or the request itself.', fix: 'Change the request to fit the rule above.' } : undefined) };
+          }
+        });
       },
     );
   }

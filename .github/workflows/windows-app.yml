@@ -1,4 +1,4 @@
-# Builds the desktop app on real Windows and drives it once.
+# Runs the real installer on Windows, on the Node versions people have, and drives the app once.
 name: Windows app
 on:
   push:
@@ -8,16 +8,21 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm run setup
-      - run: npm run build
-      - name: Install the app into a scratch folder
-        run: node scripts/install.mjs pc
+          node-version: ${{ matrix.node }}
+      - name: Run install-to-pc.bat
+        shell: cmd
+        run: |
+          call install-to-pc.bat < NUL
+          if not exist "%WOLFRAS_DEST%\WolfrasAI.exe" exit /b 1
         env:
           WOLFRAS_DEST: ${{ runner.temp }}\WolfrasAI
           WOLFRAS_MODELS: ''

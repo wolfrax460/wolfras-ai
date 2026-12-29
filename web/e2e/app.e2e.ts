@@ -3,7 +3,7 @@
  * Run: npm run build (in web/), then npm run e2e. Needs Chrome; set CHROME_PATH if it is elsewhere.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -107,6 +107,9 @@ await step('asks for an API key, then connects', async () => {
   await page.locator('input[type=password]').fill(admin);
   await close();
   await page.getByText('API key needed').waitFor({ state: 'detached' });
+  const first = page.getByRole('dialog', { name: 'Choose a workspace' });
+  await first.getByRole('button', { name: 'Use the built-in workspace' }).click();
+  await first.waitFor({ state: 'detached' });
 });
 
 await step('streams a sanitized Markdown reply with stats and thoughts', async () => {
@@ -184,7 +187,10 @@ await step('agent writes files, browses, and asks before clicking', async () => 
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('save a note');
   await done();
-  assert.equal(readFileSync(join(dir, 'workspace', 'note.txt'), 'utf8'), 'remember the wolf');
+  // The chat made its own workspace and wrote there.
+  const made = join(dir, 'workspace', 'wolfras-workspaces');
+  const notes = readdirSync(made).map((f) => join(made, f, 'note.txt')).filter(existsSync);
+  assert.equal(readFileSync(notes[0]!, 'utf8'), 'remember the wolf');
   await reply().getByRole('button', { name: /wrote a file/ }).waitFor();
   await ask(`browse ${siteUrl}`);
   await done();
@@ -221,12 +227,12 @@ await step('runs shell commands with approval, helpers, and plan mode', async ()
 
 await step('works in a folder the user picks', async () => {
   const project = mkdtempSync(join(tmpdir(), 'wai-project-'));
+  await page.getByRole('button', { name: 'New', exact: true }).click();
   page.removeAllListeners('dialog');
   page.once('dialog', (d) => void d.accept(project));
   await page.getByRole('button', { name: 'Working folder' }).click();
   await page.getByRole('button', { name: 'Working folder' }).filter({ hasText: 'wai-project-' }).waitFor();
   await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('edits');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('save a note');
   await done();
   assert.equal(readFileSync(join(project, 'note.txt'), 'utf8'), 'remember the wolf');
@@ -234,6 +240,38 @@ await step('works in a folder the user picks', async () => {
   page.on('dialog', (d) => void d.accept());
   page.once('dialog', () => {});
   rmSync(project, { recursive: true });
+});
+
+await step('a terminal to type in, a files view, and bypass mode', async () => {
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('tab', { name: 'Terminal' }).click();
+  const input = page.getByRole('textbox', { name: 'Terminal command' });
+  const out = page.getByLabel('Terminal output');
+  await input.fill('mkdir -p den && cd den && echo typed-$((40+2))');
+  await input.press('Enter');
+  await out.getByText('typed-42', { exact: true }).waitFor();
+  await input.fill('pwd; exit 3');
+  await input.press('Enter');
+  await out.getByText('exit code 3').waitFor();
+  assert.match(await out.locator('pre').last().innerText(), /\/den$/m);
+  await page.screenshot({ path: join(shots, 'terminal.png') });
+
+  await page.getByRole('tab', { name: 'Files' }).click();
+  writeFileSync(join(dir, 'workspace', 'note.txt'), 'remember the wolf');
+  await page.getByRole('button', { name: 'Refresh files' }).click();
+  await page.getByRole('textbox', { name: 'Filter files' }).fill('note');
+  await page.locator('.tree').getByRole('button', { name: 'note.txt', exact: true }).click();
+  await page.locator('.files-view .code', { hasText: 'remember the wolf' }).waitFor();
+  await page.screenshot({ path: join(shots, 'files.png') });
+
+  await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('bypass');
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await ask('run the shell');
+  await done();
+  assert.equal(await page.getByRole('region', { name: 'Permission request' }).count(), 0);
+  assert.match(lastChat().messages.at(-1).content, /shell-works-42/);
+  assert.match(lastChat().messages[0].content, /Bypass mode/);
+  await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('ask');
 });
 
 await step('the launcher address signs in by itself', async () => {
@@ -268,18 +306,25 @@ await step('queue, live view, command search, undo and advanced panel', async ()
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('long '.repeat(600));
   await page.locator('.running-card').waitFor();
+  // A second chat starts at once, beside the first.
+  const longId = await page.locator('.running-card strong').innerText();
   await page.getByRole('button', { name: 'New', exact: true }).click();
+  await box().fill('beside it');
+  await box().press('Enter');
+  await page.locator('.running-card').nth(1).waitFor();
+  assert.equal(await page.locator('.queued').count(), 0);
+  // A second message to a chat that is still answering waits its turn.
+  await page.locator('.running-card', { hasText: longId }).click();
   await box().fill('queued hello');
   await box().press('Enter');
   await page.locator('.queued', { hasText: 'queued hello' }).waitFor();
   await page.screenshot({ path: join(shots, 'queue.png') });
   await page.locator('.queued').waitFor({ state: 'detached', timeout: 60_000 });
-  await page.locator('.sidebar li', { hasText: 'queued hello' }).waitFor();
-  await page.locator('.running-card').waitFor({ state: 'detached', timeout: 60_000 });
+  await page.locator('.running-card').first().waitFor({ state: 'detached', timeout: 60_000 });
+  await page.locator('.user .bubble', { hasText: 'queued hello' }).waitFor();
   seen = chatCount();
 
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  rmSync(join(dir, 'workspace', 'note.txt'), { force: true });
   await ask('save a note');
   await done();
   await page.getByRole('tab', { name: 'Code' }).click();
@@ -504,6 +549,7 @@ await step('the offline model stays off until it is turned on', async () => {
   const tab = await fresh.newPage();
   watch(tab);
   await tab.goto(`${address}/#key=${key}`);
+  await tab.getByRole('button', { name: 'Use the built-in workspace' }).click();
   await tab.getByText('The offline model is off').waitFor();
   await tab.screenshot({ path: join(shots, 'model-off.png') });
   assert.ok(!model.requests.some((r) => r.path === '/models/load' || r.path.startsWith('/props')));

@@ -34,7 +34,7 @@ export const DEFAULTS: Settings = {
 
 const CHOICES: Partial<Record<keyof Settings, string[]>> = {
   theme: ['system', 'light', 'dark'],
-  permissionMode: ['ask', 'edits', 'auto', 'plan'],
+  permissionMode: ['ask', 'edits', 'auto', 'plan', 'bypass'],
   titleMode: ['firstLine', 'llm'],
   modelNames: ['short', 'detailed', 'raw'],
   thinking: ['off', 'low', 'medium', 'high', 'max'],

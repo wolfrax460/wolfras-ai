@@ -1,29 +1,36 @@
 /** Conversation state and reply generation, including the tool-call loop. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { agentContext, ApiError, complete, completeMessage, streamChat, type Draft } from './api';
+import { agentContext, ApiError, createChatFolder, saveTranscript, complete, completeMessage, streamChat, type Draft } from './api';
 import * as db from './db';
 import { requestBody, titleFrom, toApiMessages } from './request';
 import { gatherTools, taskTool, type Tool } from './tools';
 import { leafUnder, pathTo } from './tree';
 import type { Attachment, Capabilities, Conversation, Message, Settings } from './types';
 
-const MAX_TOOL_ROUNDS = 20;
+const BYPASS =
+  'Bypass mode: the user has approved every action in advance, so do not ask for permission. You may use sudo or root:true. In the Linux sandbox, Windows drives can be reached with: sudo mount -t drvfs C: /mnt/c';
 
 export interface Live {
-  conversationId: string;
   messages: Message[];
+  startedAt: number;
 }
 
-export function useChat(settings: Settings, caps: Capabilities | null, onFailure: () => void, agent = false) {
+/** Each chat answers on its own, so a new one can be started while others are still working. */
+export function useChat(
+  base: Settings,
+  capsFor: (model: string) => Capabilities | null,
+  onFailure: () => void,
+  agent = false,
+  newFolder?: string,
+) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [current, setCurrent] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [live, setLive] = useState<Live | null>(null);
+  const [lives, setLives] = useState<Record<string, Live>>({});
   const [error, setError] = useState('');
-  const abort = useRef<AbortController | null>(null);
+  const aborts = useRef(new Map<string, AbortController>());
   const prefill = useRef<AbortController | null>(null);
-  const busy = useRef(false);
-  const [startedAt, setStartedAt] = useState(0);
+  const creating = useRef(false);
   const currentId = useRef<string | null>(null);
 
   const refresh = useCallback(async () => setConversations(await db.listConversations()), []);
@@ -55,10 +62,12 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
 
   /** Writes a reply after `path`, which ends with a user message. */
   const generate = useCallback(
-    async (conversation: Conversation, path: Message[]) => {
-      const controller = new AbortController();
-      abort.current = controller;
+    async (conversation: Conversation, path: Message[], controller: AbortController) => {
       const { signal } = controller;
+      // The chat keeps its own model, whatever another chat is using.
+      const settings = { ...base, externalModel: conversation.model ?? base.externalModel };
+      const caps = capsFor(settings.externalModel);
+      const startedAt = Date.now();
       const produced: Message[] = [];
       let parent = path.at(-1)!;
       let shown = 0;
@@ -66,7 +75,7 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
         id: db.uid(), conversationId: conversation.id, parentId: parent.id, role, content: '',
         createdAt: Math.max(Date.now(), parent.createdAt + 1),
       });
-      const publish = () => setLive({ conversationId: conversation.id, messages: produced.map((m) => ({ ...m })) });
+      const publish = () => setLives((all) => ({ ...all, [conversation.id]: { startedAt, messages: produced.map((m) => ({ ...m })) } }));
       publish();
       const keep = (m: Message) => {
         produced.push(m);
@@ -92,16 +101,17 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
         let tools: Tool[] = [];
         let notice = '';
         if (settings.toolsEnabled && caps?.tools) {
-          const gathered = await gatherTools(settings, agent);
+          const gathered = await gatherTools(settings, agent, conversation.folder, { id: conversation.id, title: conversation.title });
           tools = gathered.tools;
-          if (gathered.failed.length) notice = `Could not reach MCP server: ${gathered.failed.join(', ')}`;
+          if (gathered.failed.length) notice = `FAILED: loading tools. Raw error: ${gathered.failed.join('; ')}. This reply is written without them. Check the address and that the server is running.`;
         }
 
         let working = settings;
         if (agent && settings.agentTools && tools.length) {
-          const context = await agentContext(settings.apiKey).then((r) => r.text, () => '');
+          const context = await agentContext(settings.apiKey, conversation.folder).then((r) => r.text, (e: Error) => `FAILED: opening this chat's folder. Raw error: ${e.message}. Tell the user; file and shell tools will fail until they pick another folder.`);
           const plan = settings.permissionMode === 'plan' ? 'Plan mode: investigate, then propose a plan. Change nothing until the user switches plan mode off.' : '';
-          working = { ...settings, systemMessage: [context, plan, settings.systemMessage].filter(Boolean).join('\n\n') };
+          const bypass = settings.permissionMode === 'bypass' ? BYPASS : '';
+          working = { ...settings, systemMessage: [context, plan, bypass, settings.systemMessage].filter(Boolean).join('\n\n') };
           const ask = (messages: object[], definitions: object[], stop: AbortSignal) =>
             completeMessage(settings.apiKey, requestBody(
               [{ role: 'system', content: working.systemMessage }, ...(messages as Record<string, unknown>[])],
@@ -110,7 +120,8 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
           tools = [...tools, taskTool(ask, tools)];
         }
 
-        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+        // No limit on tool calls: it goes on until the model answers or the user presses Stop.
+        for (let round = 0; ; round++) {
           const reply = blank('assistant');
           if (round === 0 && notice) reply.note = notice;
           keep(reply);
@@ -162,7 +173,6 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
             keep(result);
             publish();
           }
-          if (round === MAX_TOOL_ROUNDS - 1) reply.note = 'Stopped after too many tool calls.';
         }
       } catch (e) {
         const last = produced.at(-1);
@@ -181,10 +191,17 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
       if (fresh) {
         const updated = { ...fresh, leafId: produced.at(-1)?.id ?? path.at(-1)!.id, updatedAt: Date.now() };
         await save(updated, produced);
+        if (agent) {
+          // A copy stays with the work, when the chat has a folder of the user's own.
+          const markdown = [...path, ...produced]
+            .filter((m) => m.role !== 'tool' && m.content)
+            .map((m) => `## ${m.role === 'user' ? 'You' : 'Wolfras AI'}\n\n${m.content}`)
+            .join('\n\n');
+          void saveTranscript(settings.apiKey, { folder: updated.folder, id: updated.id, title: updated.title, markdown: `# ${updated.title}\n\n${markdown}\n` }).catch(() => {});
+        }
       }
-      setLive(null);
-      abort.current = null;
-      busy.current = false;
+      setLives(({ [conversation.id]: _done, ...rest }) => rest);
+      aborts.current.delete(conversation.id);
       if (!fresh || signal.aborted) return;
 
       const answer = produced.at(-1)?.content;
@@ -198,40 +215,51 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
           // The first-line title stays.
         }
       }
-      if (settings.prefillCache && !busy.current) {
+      if (settings.prefillCache && !aborts.current.size) {
         const next = (prefill.current = new AbortController());
         const history = toApiMessages([...path, ...produced], settings, caps);
         // A trailing user turn avoids "assistant prefill" errors; 0 tokens only fills the cache.
         void complete(settings.apiKey, requestBody([...history, { role: 'user', content: ' ' }], settings, caps, { max_tokens: 0 }), next.signal).catch(() => {});
       }
     },
-    [agent, caps, onFailure, save, settings],
+    [agent, base, capsFor, onFailure, save],
   );
 
-  const start = useCallback(() => {
-    if (busy.current) return false;
-    busy.current = true;
+  /** Null when that chat is already answering. */
+  const start = useCallback((id: string) => {
+    if (aborts.current.has(id)) return null;
+    const controller = new AbortController();
+    aborts.current.set(id, controller);
     prefill.current?.abort();
-    setStartedAt(Date.now());
     setError('');
-    return true;
+    return controller;
   }, []);
 
   const send = useCallback(
     /** `target` is for queued messages: a conversation id, or null for a new one. */
     async (text: string, attachments: Attachment[], target?: string | null) => {
-      if (!start()) return false;
       const now = Date.now();
       const elsewhere = target !== undefined && target !== (current?.id ?? null);
-      const chosen = elsewhere ? (target ? await db.getConversation(target) : undefined) : (current ?? undefined);
-      const rows = !elsewhere ? messages : chosen ? await db.getMessages(chosen.id) : [];
-      const conversation = chosen ?? {
-        id: db.uid(),
-        title: titleFrom(text || attachments[0]?.name || ''),
-        createdAt: now,
-        updatedAt: now,
-        leafId: null,
-      };
+      let conversation = elsewhere ? (target ? await db.getConversation(target) : undefined) : (current ?? undefined);
+      const rows = !elsewhere ? messages : conversation ? await db.getMessages(conversation.id) : [];
+      if (!conversation) {
+        if (creating.current) return false;
+        creating.current = true;
+        const id = db.uid();
+        const title = titleFrom(text || attachments[0]?.name || '');
+        let folder = newFolder;
+        // Every new chat gets a workspace of its own, unless one was picked for it.
+        if (folder === undefined && agent && base.agentTools) {
+          folder = await createChatFolder(base.apiKey, id, title).then((r) => r.folder, (e: Error) => {
+            setError(`FAILED: creating a workspace for this chat. Raw error: ${e.message}. The chat uses the shared workspace instead.`);
+            return undefined;
+          });
+        }
+        conversation = { id, title, createdAt: now, updatedAt: now, leafId: null, folder, model: base.externalModel };
+        creating.current = false;
+      } else if (!elsewhere) conversation = { ...conversation, model: base.externalModel };
+      const controller = start(conversation.id);
+      if (!controller) return false;
       const path = pathTo(rows, conversation.leafId);
       const user: Message = {
         id: db.uid(), conversationId: conversation.id, parentId: path.at(-1)?.id ?? null,
@@ -240,10 +268,10 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
       if (!elsewhere) currentId.current = conversation.id;
       const updated = { ...conversation, leafId: user.id, updatedAt: now };
       await save(updated, [user]);
-      void generate(updated, [...path, user]);
+      void generate(updated, [...path, user], controller);
       return true;
     },
-    [current, generate, messages, save, start],
+    [agent, base, current, generate, messages, newFolder, save, start],
   );
 
   /** Answers the same user message again, as a new branch. */
@@ -252,29 +280,31 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
       if (!current) return;
       const path = pathTo(messages, messageId);
       while (path.length && path.at(-1)!.role !== 'user') path.pop();
-      if (!path.length || !start()) return;
-      const updated = { ...current, leafId: path.at(-1)!.id };
+      const controller = path.length ? start(current.id) : null;
+      if (!controller) return;
+      const updated = { ...current, leafId: path.at(-1)!.id, model: base.externalModel };
       await save(updated, []);
-      void generate(updated, path);
+      void generate(updated, path, controller);
     },
-    [current, generate, messages, save, start],
+    [base, current, generate, messages, save, start],
   );
 
   const edit = useCallback(
     async (message: Message, content: string) => {
-      if (!current || !start()) return;
+      const controller = current && start(current.id);
+      if (!current || !controller) return;
       const user: Message = { ...message, id: db.uid(), content, createdAt: Date.now() };
       const path = [...pathTo(messages, message.parentId), user];
-      const updated = { ...current, leafId: user.id };
+      const updated = { ...current, leafId: user.id, model: base.externalModel };
       await save(updated, [user]);
-      void generate(updated, path);
+      void generate(updated, path, controller);
     },
-    [current, generate, messages, save, start],
+    [base, current, generate, messages, save, start],
   );
 
   const showBranch = useCallback(
     async (messageId: string) => {
-      if (current && !busy.current) await save({ ...current, leafId: leafUnder(messages, messageId) }, []);
+      if (current && !aborts.current.has(current.id)) await save({ ...current, leafId: leafUnder(messages, messageId) }, []);
     },
     [current, messages, save],
   );
@@ -287,26 +317,46 @@ export function useChat(settings: Settings, caps: Capabilities | null, onFailure
     [save],
   );
 
+  const setFolder = useCallback(
+    async (folder: string) => {
+      const c = currentId.current ? await db.getConversation(currentId.current) : undefined;
+      if (c) await save({ ...c, folder }, []);
+    },
+    [save],
+  );
+
+  const setModel = useCallback(
+    async (model: string) => {
+      const c = currentId.current ? await db.getConversation(currentId.current) : undefined;
+      if (c) await save({ ...c, model }, []);
+    },
+    [save],
+  );
+
   const remove = useCallback(
     async (id: string) => {
-      if (live?.conversationId === id) abort.current?.abort();
+      aborts.current.get(id)?.abort();
       await db.deleteConversation(id);
       await refresh();
       if (currentId.current === id) await open(null);
     },
-    [live, open, refresh],
+    [open, refresh],
   );
 
   const path = pathTo(messages, current?.leafId ?? null);
-  const visible = live && live.conversationId === current?.id ? [...path, ...live.messages] : path;
+  const live = current ? lives[current.id] : undefined;
+  const visible = live ? [...path, ...live.messages] : path;
 
   return {
-    conversations, current, messages, visible, error, startedAt, generating: !!live,
-    liveId: live?.conversationId ?? null,
-    liveMessages: live?.messages ?? [],
-    generatingHere: !!live && live.conversationId === current?.id,
-    open, reload, send, regenerate, edit, showBranch, rename, remove,
-    stop: () => abort.current?.abort(),
+    conversations, current, messages, visible, error,
+    startedAt: live?.startedAt ?? 0,
+    generating: !!live,
+    generatingHere: !!live,
+    running: Object.entries(lives).map(([id, l]) => ({ id, messages: l.messages })),
+    isRunning: (id: string) => aborts.current.has(id),
+    open, reload, send, regenerate, edit, showBranch, rename, remove, setFolder, setModel,
+    stop: () => current && aborts.current.get(current.id)?.abort(),
+    stopAll: () => aborts.current.forEach((c) => c.abort()),
     dismissError: () => setError(''),
   };
 }

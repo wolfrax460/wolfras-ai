@@ -32,6 +32,20 @@ Two copies, one for each place. Both need Node.js 22+ and internet on the PC tha
 
 The two copies do not sync chats or API keys. Chats made in the older Edge window stay there; `start-wolfras.bat` still opens it.
 
+## Many chats at once
+
+Start a new chat while others are still answering. Each chat keeps its own model and gets its own workspace, under `wolfras-workspaces` in your default folder (asked on first start on each computer). Pick another folder for any chat with the folder button; a copy of the chat is kept in its folder, in `wolfras-chats`. Outside APIs answer side by side. The offline model answers one chat at a time.
+
+There is no limit on tool calls in a reply. **Stop** ends one chat, **Stop all** ends everything. Watch this with a paid API key.
+
+## Bypass permissions
+
+**Mode: Bypass permissions** runs every command, file change and request without asking, including as root. From the Linux sandbox the AI can then mount your Windows drives, so it has your whole computer. A web page or file it reads could steer it into doing harm. Use **Ask before changing files** unless you accept that.
+
+## Terminal and files
+
+The right panel has a **Terminal** for your own commands (Enter runs, "root" for installing packages; no interactive programs such as `vim`) and **Files**, with a filter and a viewer. In the desktop app, Files can open the folder in Explorer, VS Code or PowerShell.
+
 ## Ubuntu and Kali
 
 The AI can run commands in the computer's own WSL Ubuntu and Kali. `setup-wsl.bat` installs them on the drive you choose. Then set `ALLOW_HOST_SHELL=true` in `.env` (the installer asks) and restart.
@@ -70,11 +84,11 @@ Web pages can contain text that tries to steer the model, so read each approval 
 
 Commands on the real computer always ask first, in every mode. WSL and Windows Sandbox do not combine: WSL does not run inside Windows Sandbox. The Linux sandbox needs WSL2 on the PC and an NTFS flash disk. It can reach your local network, and WSL is not as strong a wall as a separate machine.
 
-The mode menu by the message box: **Ask first** approves every command. **Auto in sandbox** runs sandboxed commands without asking; only use it when the workspace holds nothing private. **Plan only** reads and plans but changes nothing.
+The mode menu by the message box: **Ask first** approves every command. **Auto in sandbox** runs sandboxed commands (not root ones) without asking; only use it when the workspace holds nothing private. **Plan only** reads and plans but changes nothing.
 
 ## Working in your own folders
 
-Press **Folder** by the message box and paste a full path, such as `D:\projects\mysite`. The AI's file tools and commands then work there; leave it empty to go back to the private workspace. Changes ask first, unless you choose **Auto-edit files**. A whole drive and Wolfras AI's own folder are refused.
+Press the **folder button** at the top and paste a full path, such as `D:\projects\mysite`. The AI's file tools and commands then work there; leave it empty to go back to the private workspace. Changes ask first, unless you choose **Auto-edit files**. A whole drive and Wolfras AI's own folder are refused.
 
 ## Agent features
 

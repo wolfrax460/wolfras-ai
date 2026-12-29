@@ -3,9 +3,11 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { FileChange } from '../lib/api';
 import { diff } from '../lib/diff';
+import { FilesView } from './FilesView';
+import { TerminalView } from './TerminalView';
 import type { Step } from '../lib/activity';
 
-export type LiveTab = 'Code' | 'Terminal' | 'Browser' | 'Log';
+export type LiveTab = 'Code' | 'Files' | 'Terminal' | 'Browser' | 'Log';
 export type ToolStep = Extract<Step, { kind: 'tool' }>;
 
 const SHELL = new Set(['run_command', 'run_code', 'run_javascript', 'command_output', 'stop_command']);
@@ -35,6 +37,11 @@ function Runs({ steps, empty }: { steps: ToolStep[]; empty: string }) {
 }
 
 export function LiveView(props: {
+  apiKey: string;
+  /** Files and the terminal are the owner's only. */
+  admin: boolean;
+  folder: string | undefined;
+  shownFolder: string;
   tab: LiveTab;
   onTab: (t: LiveTab) => void;
   onClose: () => void;
@@ -50,7 +57,7 @@ export function LiveView(props: {
   return (
     <section className="live" aria-label="Live view">
       <div className="live-tabs" role="tablist">
-        {(['Code', 'Terminal', 'Browser', 'Log'] as const).map((t) => (
+        {(['Code', 'Files', 'Terminal', 'Browser', 'Log'] as const).filter((t) => props.admin || t !== 'Files').map((t) => (
           <button key={t} role="tab" aria-selected={props.tab === t} onClick={() => props.onTab(t)}>{t}</button>
         ))}
         <span className="grow" />
@@ -80,7 +87,16 @@ export function LiveView(props: {
           ) : (
             <p className="help">Files the AI changes show up here.</p>
           ))}
-        {props.tab === 'Terminal' && <Runs steps={props.steps.filter((s) => SHELL.has(s.name))} empty="Commands the AI runs show up here." />}
+        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} />}
+        {props.tab === 'Terminal' && (
+          <>
+            <details className="ai-runs" open={!props.admin || props.steps.some((s) => SHELL.has(s.name))}>
+              <summary>Commands the AI ran</summary>
+              <Runs steps={props.steps.filter((s) => SHELL.has(s.name))} empty="Commands the AI runs show up here." />
+            </details>
+            {props.admin && <TerminalView apiKey={props.apiKey} folder={props.folder} />}
+          </>
+        )}
         {props.tab === 'Browser' && <Runs steps={props.steps.filter((s) => WEB.has(s.name))} empty="Pages the AI reads show up here. Its browser also opens as a real window." />}
         {props.tab === 'Log' &&
           (props.steps.length ? (

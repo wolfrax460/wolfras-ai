@@ -74,18 +74,18 @@ export const BUILTINS: Tool[] = [
 ];
 
 /** The server's web, browser, file and code tools. Acting on the outside world asks first. */
-async function serverTools(key: string, mode: Settings['permissionMode']): Promise<Tool[]> {
+async function serverTools(key: string, mode: Settings['permissionMode'], folder?: string, chat?: approval.Approval['chat']): Promise<Tool[]> {
   return (await agentTools(key)).tools.map((definition) => ({
     definition,
     run: async (args, signal) => {
       const { name } = definition.function;
-      let out = await agentCall(key, name, args, false, signal);
+      let out = await agentCall(key, name, args, false, signal, folder);
       if (out.needsApproval) {
-        const allowed = (mode === 'auto' && out.sandboxed) || (mode === 'edits' && out.edit);
-        if (!allowed && !(await approval.ask({ name, args, sandboxed: !!out.sandboxed }, signal))) {
+        const allowed = mode === 'bypass' || (mode === 'auto' && out.sandboxed) || (mode === 'edits' && out.edit);
+        if (!allowed && !(await approval.ask({ name, args, sandboxed: !!out.sandboxed, chat }, signal))) {
           return 'The user said no. Do not try this again unless they ask.';
         }
-        out = await agentCall(key, name, args, true, signal);
+        out = await agentCall(key, name, args, true, signal, folder);
       }
       return out.text ?? '';
     },
@@ -109,14 +109,14 @@ export const READ_ONLY = new Set([
   'list_files', 'search_files', 'read_file', 'command_output', 'todo_write',
 ]);
 
-export async function gatherTools(settings: Settings, agent = false): Promise<{ tools: Tool[]; failed: string[] }> {
+export async function gatherTools(settings: Settings, agent = false, folder?: string, chat?: approval.Approval['chat']): Promise<{ tools: Tool[]; failed: string[] }> {
   const tools = [...BUILTINS];
   const failed: string[] = [];
   if (agent && settings.agentTools) {
     try {
-      tools.push(...(await serverTools(settings.apiKey, settings.permissionMode)), todoTool);
-    } catch {
-      failed.push('agent tools');
+      tools.push(...(await serverTools(settings.apiKey, settings.permissionMode, folder, chat)), todoTool);
+    } catch (error) {
+      failed.push(`agent tools (${(error as Error).message})`);
     }
   }
   const names = new Set(tools.map((t) => t.definition.function.name));
@@ -138,8 +138,8 @@ export async function gatherTools(settings: Settings, agent = false): Promise<{ 
               },
             });
           }
-        } catch {
-          failed.push(server.name);
+        } catch (error) {
+          failed.push(`${server.name} (${(error as Error).message})`);
         }
       }),
   );
@@ -156,7 +156,8 @@ export function taskTool(ask: (messages: object[], tools: object[], signal: Abor
     ['description'],
     async (args, signal) => {
       const messages: object[] = [{ role: 'user', content: String(args.description ?? '') }];
-      for (let round = 0; round < 10; round++) {
+      for (;;) {
+        signal.throwIfAborted();
         const answer = await ask(messages, tools.map((t) => t.definition), signal);
         if (!answer.tool_calls?.length) return answer.content || '(the helper returned nothing)';
         messages.push({ role: 'assistant', content: answer.content ?? '', tool_calls: answer.tool_calls });
@@ -172,7 +173,6 @@ export function taskTool(ask: (messages: object[], tools: object[], signal: Abor
           messages.push({ role: 'tool', tool_call_id: call.id, content });
         }
       }
-      return 'The helper stopped after too many steps.';
     },
   );
 }

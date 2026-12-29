@@ -196,7 +196,7 @@ export function Composer(props: Props) {
             />
             {props.onMode && (
               <select
-                className="model-picker" aria-label="Permission mode" title="What the AI may do without asking"
+                className={`model-picker ${settings.permissionMode === 'bypass' ? 'bypass' : ''}`} aria-label="Permission mode" title="What the AI may do without asking"
                 value={settings.permissionMode}
                 onChange={(e) => props.onMode!(e.target.value as Settings['permissionMode'])}
               >
@@ -204,6 +204,7 @@ export function Composer(props: Props) {
                 <option value="edits">Mode: Auto-edit files</option>
                 <option value="auto">Mode: Auto in sandbox</option>
                 <option value="plan">Mode: Plan only</option>
+                <option value="bypass">Mode: Bypass permissions</option>
               </select>
             )}
             {(props.models.length > 0 || props.externalModels.length > 0 || props.onAddApi) && (

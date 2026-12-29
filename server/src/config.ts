@@ -37,6 +37,8 @@ function int(value: string | undefined, fallback: number, min = 1): number {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // The owner's own app: many chats and long tool loops are normal, so the limits for shared servers are far off.
+  const own = env.OPEN_APP === 'true';
   // Relative paths are resolved from the repository root, wherever npm runs the script.
   const root = resolve(import.meta.dirname, '../..');
   return {
@@ -47,14 +49,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir: resolve(root, env.DATA_DIR || 'data'),
     webDir: resolve(root, 'web/dist'),
     trustProxy: env.TRUST_PROXY === 'true',
-    rateLimitPerMinute: int(env.RATE_LIMIT_PER_MINUTE, 60),
+    rateLimitPerMinute: int(env.RATE_LIMIT_PER_MINUTE, own ? 1_000_000 : 60),
     authFailuresPerMinute: int(env.AUTH_FAILURES_PER_MINUTE, 10),
     maxBodyBytes: int(env.MAX_BODY_MB, 25) * 1024 * 1024,
     maxTokens: int(env.MAX_TOKENS, 8192),
-    maxMessages: int(env.MAX_MESSAGES, 400),
+    maxMessages: int(env.MAX_MESSAGES, own ? 100_000 : 400),
     concurrency: int(env.CONCURRENCY, 1),
-    queueSize: int(env.QUEUE_SIZE, 8, 0),
-    queuePerKey: int(env.QUEUE_PER_KEY, 2),
+    queueSize: int(env.QUEUE_SIZE, own ? 100 : 8, 0),
+    queuePerKey: int(env.QUEUE_PER_KEY, own ? 100 : 2),
     requestTimeoutMs: int(env.REQUEST_TIMEOUT_SECONDS, 1800) * 1000,
     keepAliveMs: int(env.KEEPALIVE_MS, 15_000),
     agentEnabled: env.AGENT_ENABLED !== 'false',

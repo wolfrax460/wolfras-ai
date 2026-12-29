@@ -4,8 +4,10 @@
  * "windows" is PowerShell, offered only inside Windows Sandbox unless the owner allows it on the PC.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, parse } from 'node:path';
+import { causeOf, report } from './report.js';
 import { ToolError, type Workspace } from './workspace.js';
 
 export type Target = 'linux' | 'windows' | 'ubuntu' | 'kali';
@@ -74,22 +76,38 @@ export function createShell(options: ShellOptions, files: Workspace) {
       let text = '';
       child.stdout.on('data', (d) => (text += d));
       child.stderr.on('data', (d) => (text += d));
-      child.on('error', (e) => done({ code: -1, text: e.message }));
-      child.on('close', (code) => done({ code, text }));
+      const timer = setTimeout(() => {
+        text += '\nNo answer after 60 seconds.';
+        child.kill();
+      }, 60_000);
+      child.on('error', (e) => (clearTimeout(timer), done({ code: -1, text: e.message })));
+      child.on('close', (code) => (clearTimeout(timer), done({ code, text: text.replace(/\0/g, '') })));
     });
 
-  async function prepareLinux(): Promise<void> {
-    if (platform !== 'win32') return;
+  /** Each folder has its own mount point, so chats running side by side never swap folders. */
+  async function prepareLinux(folder: string): Promise<string> {
+    const at = `/workspaces/${createHash('sha256').update(folder).digest('hex').slice(0, 12)}`;
+    if (platform !== 'win32') return at;
     const list = await run('wsl.exe', ['--list', '--quiet']);
     if (!list.text.split(/\r?\n/).some((l) => l.trim() === distro)) {
       const added = await run('wsl.exe', ['--import-in-place', distro, disk]);
-      if (added.code !== 0) throw new ToolError(`Could not open the Linux sandbox: ${added.text.trim()}`);
+      if (added.code !== 0) throw new ToolError(report('opening the Linux sandbox (wsl --import-in-place)', added.text, 'The command did not run.'));
     }
-    const mounted = await run('wsl.exe', [
-      '-d', distro, '-u', 'root', '--exec', 'sh', '-c',
-      'umount -l /workspace 2>/dev/null; mount -t drvfs "$1" /workspace -o uid=1000,gid=1000', 'sh', files.path('.'),
-    ]);
-    if (mounted.code !== 0) throw new ToolError(`Could not mount the workspace: ${mounted.text.trim()}`);
+    const mount = () =>
+      run('wsl.exe', [
+        '-d', distro, '-u', 'root', '--exec', 'sh', '-c',
+        'mountpoint -q "$2" || { mkdir -p "$2" && mount -t drvfs "$1" "$2" -o uid=1000,gid=1000; }', 'sh', folder, at,
+      ]);
+    let mounted = await mount();
+    if (mounted.code !== 0) {
+      // A sandbox left half-started is the usual reason: restart it once.
+      await run('wsl.exe', ['--terminate', distro]);
+      mounted = await mount();
+    }
+    if (mounted.code !== 0) {
+      throw new ToolError(report(`mounting ${folder} into the Linux sandbox (mount -t drvfs)`, mounted.text, 'Restarted the sandbox and tried once more. It failed again, so the command did not run.'));
+    }
+    return at;
   }
 
   /** WSL mounts fixed drives by itself, but not flash disks. */
@@ -98,12 +116,14 @@ export function createShell(options: ShellOptions, files: Workspace) {
       '-d', distroName, '-u', 'root', '--exec', 'sh', '-c',
       'mountpoint -q "/mnt/$1" || { mkdir -p "/mnt/$1" && mount -t drvfs "$2" "/mnt/$1"; }', 'sh', drive, `${drive.toUpperCase()}:`,
     ]);
-    if (mounted.code !== 0) throw new ToolError(`Could not reach drive ${drive.toUpperCase()}: from WSL: ${mounted.text.trim()}`);
+    if (mounted.code !== 0) throw new ToolError(report(`mounting drive ${drive.toUpperCase()}: in ${distroName}`, mounted.text, 'The command did not run.'));
   }
 
   /** The command text goes in on stdin or encoded, never through another shell's quoting. */
-  async function launch(target: Target, command: string, seconds: number): Promise<ChildProcess> {
+  async function launch(target: Target, command: string, seconds: number, root = false): Promise<ChildProcess> {
     const cwd = files.path('.');
+    // As root there is nothing for sudo to do, and a password prompt would only hang.
+    const script = root ? `sudo() { "$@"; }\n${command}` : command;
     const env: NodeJS.ProcessEnv = { ...process.env, WSL_UTF8: '1' };
     // The server's secrets are not the command's business.
     for (const name of Object.keys(env)) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(name)) delete env[name];
@@ -116,16 +136,17 @@ export function createShell(options: ShellOptions, files: Workspace) {
       const name = distroFor(target)!;
       const at = wslPath(cwd);
       await mountDrive(name, at.drive);
-      const child = spawn('wsl.exe', ['-d', name, '--cd', at.path, '--exec', 'timeout', '-k', '5', String(seconds), 'bash', '-s'], { env, windowsHide: true });
-      child.stdin?.end(command);
+      const user = root ? ['-u', 'root'] : [];
+      const child = spawn('wsl.exe', ['-d', name, ...user, '--cd', at.path, '--exec', 'timeout', '-k', '5', String(seconds), 'bash', '-s'], { env, windowsHide: true });
+      child.stdin?.end(script);
       return child;
     }
-    await prepareLinux();
+    const mount = await prepareLinux(cwd);
     const child =
       platform === 'win32'
-        ? spawn('wsl.exe', ['-d', distro, '-u', 'wolf', '--cd', '/workspace', '--exec', 'timeout', '-k', '5', String(seconds), 'bash', '-s'], { env, windowsHide: true })
+        ? spawn('wsl.exe', ['-d', distro, '-u', root ? 'root' : 'wolf', '--cd', mount, '--exec', 'timeout', '-k', '5', String(seconds), 'bash', '-s'], { env, windowsHide: true })
         : spawn('bash', ['-s'], { cwd, env, detached: true });
-    child.stdin?.end(command);
+    child.stdin?.end(script);
     return child;
   }
 
@@ -151,8 +172,8 @@ export function createShell(options: ShellOptions, files: Workspace) {
   let next = 1;
   const running = new Set<ChildProcess>();
 
-  async function start(target: Target, command: string, seconds: number): Promise<Job> {
-    const child = await launch(target, command, seconds);
+  async function start(target: Target, command: string, seconds: number, root: boolean): Promise<Job> {
+    const child = await launch(target, command, seconds, root);
     running.add(child);
     child.once('close', () => running.delete(child));
     let finish = () => {};
@@ -177,12 +198,27 @@ export function createShell(options: ShellOptions, files: Workspace) {
     return job;
   }
 
-  const report = (job: Job) => `[${job.status}]\n${job.output || '(no output)'}`;
+  const describe = (job: Job, command = 'the background command') => {
+    const plain = `[${job.status}]\n${job.output || '(no output)'}`;
+    if (job.status.startsWith('stopped after')) {
+      return report(command, plain, 'The command was stopped. Nothing was retried.', {
+        why: 'It ran longer than the time limit, or it was waiting for someone to type.',
+        side: 'A limit of this app.',
+        fix: 'Run it in the background, add the flag that skips questions (such as -y), or raise COMMAND_TIMEOUT_SECONDS in .env.',
+      });
+    }
+    if (job.status.startsWith('failed')) return report(command, plain, 'The command did not run.');
+    const cause = job.status === 'exit code 0' || job.status === 'running' ? null : causeOf(job.output);
+    return cause ? `${plain}\nLikely cause: ${cause.why} (${cause.side}) Try: ${cause.fix}` : plain;
+  };
   const find = (id: string) => {
     const job = jobs.get(id);
     if (!job) throw new ToolError('No background command with that id');
     return job;
   };
+
+  /** "sudo" written where a command starts. Anything sneakier just runs without root, and fails. */
+  const needsRoot = (command: string) => /(^|[\n;&|(]\s*)sudo\s/.test(command);
 
   function choose(asked: unknown): Target {
     const available = targets();
@@ -197,23 +233,68 @@ export function createShell(options: ShellOptions, files: Workspace) {
     targets,
     sandboxed,
     choose,
-    async run(target: Target, command: string, background: boolean): Promise<string> {
+    needsRoot,
+    /**
+     * A command the owner typed. Output is passed on as it arrives, and the folder it ends in
+     * is returned, so "cd" lasts from one command to the next.
+     */
+    async terminal(
+      target: Target,
+      command: string,
+      from: string,
+      root: boolean,
+      onData: (text: string) => void,
+      signal: AbortSignal,
+    ): Promise<{ code: number | null; cwd: string }> {
+      const script =
+        target === 'windows'
+          ? `${from ? `Set-Location -LiteralPath '${from.replace(/'/g, "''")}'\n` : ''}${command}\nWrite-Output "\`n$([char]30)$((Get-Location).Path)"`
+          : `${from ? `cd -- '${from.replace(/'/g, `'\\''`)}'\n` : ''}${command}\n__code=$?\nprintf '\\n\\036%s' "$PWD"\nexit $__code`;
+      const child = await launch(target, script, 600, target !== 'windows' && (root || needsRoot(command)));
+      running.add(child);
+      let after: string | null = null;
+      const take = (d: Buffer) => {
+        const text = d.toString().replace(/\0/g, '');
+        if (after !== null) return void (after += text);
+        const at = text.indexOf('\x1e');
+        if (at < 0) return onData(text);
+        onData(text.slice(0, at));
+        after = text.slice(at + 1);
+      };
+      child.stdout?.on('data', take);
+      child.stderr?.on('data', take);
+      const stop = () => kill(child);
+      signal.addEventListener('abort', stop, { once: true });
+      const timer = setTimeout(() => {
+        onData('\nStopped after 10 minutes.\n');
+        stop();
+      }, 600_000);
+      const code = await new Promise<number | null>((done) => {
+        child.on('error', (e) => (onData(e.message), done(-1)));
+        child.on('close', done);
+      });
+      clearTimeout(timer);
+      running.delete(child);
+      return { code, cwd: ((after as string | null) ?? '').trim() || from };
+    },
+    async run(target: Target, command: string, background: boolean, asRoot = false): Promise<string> {
+      const root = target !== 'windows' && (asRoot || needsRoot(command));
       if (background) {
         if ([...jobs.values()].filter((j) => j.status === 'running').length >= 4) throw new ToolError('Too many background commands. Stop one first.');
         const id = String(next++);
-        jobs.set(id, await start(target, command, 3600));
+        jobs.set(id, await start(target, command, 3600, root));
         return `Started in the background with id ${id}`;
       }
-      const job = await start(target, command, options.timeoutSeconds);
+      const job = await start(target, command, options.timeoutSeconds, root);
       await job.closed;
-      return report(job);
+      return describe(job, `the ${target} command: ${command.slice(0, 200)}`);
     },
-    output: (id: string) => report(find(id)),
+    output: (id: string) => describe(find(id)),
     stop(id: string): string {
       const job = find(id);
       if (job.status === 'running') job.status = 'stopped';
       kill(job.child);
-      return report(job);
+      return describe(job);
     },
     /** Ends every command, including one a reply is waiting for. */
     close: () => running.forEach(kill),

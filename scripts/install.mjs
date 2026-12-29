@@ -4,7 +4,7 @@
  * Answers can be given ahead: WOLFRAS_DEST, WOLFRAS_MODELS, WOLFRAS_SHELLS=yes|no.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -57,17 +57,38 @@ function refuseIfRunning(dest) {
   }
 }
 
+/**
+ * Copies a folder. Not fs.cpSync: on Windows with Node 24 and newer it can end the whole
+ * installer without a word, leaving an empty app folder.
+ */
+function copyTree(source, target) {
+  mkdirSync(target, { recursive: true });
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const a = join(source, entry.name);
+    const b = join(target, entry.name);
+    if (entry.isDirectory()) copyTree(a, b);
+    else if (entry.isSymbolicLink()) {
+      rmSync(b, { force: true });
+      symlinkSync(readlinkSync(a), b);
+    } else copyFileSync(a, b);
+  }
+}
+
 /** Replaces a folder, so nothing from an older version stays behind. */
 function mirror(what, dest) {
   rmSync(join(dest, what), { recursive: true, force: true });
-  cpSync(from(what), join(dest, what), { recursive: true, verbatimSymlinks: true });
+  copyTree(from(what), join(dest, what));
 }
 
 function electron(dest) {
   const desktop = from('desktop');
   run('npm', ['ci'], desktop);
   run(process.execPath, [join(desktop, 'node_modules', 'electron', 'install.js')], desktop);
-  cpSync(join(desktop, 'node_modules', 'electron', 'dist'), dest, { recursive: true, verbatimSymlinks: true });
+  const unpacked = join(desktop, 'node_modules', 'electron', 'dist');
+  if (!existsSync(join(unpacked, windows ? 'electron.exe' : 'electron'))) {
+    throw new Stop(`Electron did not unpack into ${unpacked}. Delete desktop\\node_modules and data\\electron-cache, then run this again.`);
+  }
+  copyTree(unpacked, dest);
   const exe = join(dest, exeName);
   rmSync(exe, { force: true });
   renameSync(join(dest, windows ? 'electron.exe' : 'electron'), exe);
@@ -173,10 +194,10 @@ async function main() {
   mirror(join('web', 'dist'), dest);
   for (const file of ['package.json', 'package-lock.json']) copyFileSync(from('server', file), join(dest, 'server', file));
   run('npm', ['prune', '--omit=dev'], join(dest, 'server'));
-  if (engineFolder) cpSync(from(engineFolder), join(dest, 'engine'), { recursive: true });
+  if (engineFolder) copyTree(from(engineFolder), join(dest, 'engine'));
   else console.log('No llama.cpp folder found: only external APIs will work.');
-  cpSync(from('scripts'), join(dest, 'scripts'), { recursive: true });
-  if (existsSync(from('runtime'))) cpSync(from('runtime'), join(dest, 'runtime'), { recursive: true });
+  copyTree(from('scripts'), join(dest, 'scripts'));
+  if (existsSync(from('runtime'))) copyTree(from('runtime'), join(dest, 'runtime'));
   for (const file of ['start-wolfras.bat', 'start-in-windows-sandbox.bat', 'setup-linux-sandbox.bat', 'setup-wsl.bat', 'wolfras.bat', 'README.md', 'LICENSE', '.env.example']) {
     copyFileSync(from(file), join(dest, file));
   }

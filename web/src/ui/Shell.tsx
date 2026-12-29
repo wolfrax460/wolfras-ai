@@ -1,7 +1,7 @@
 /** The frame around the chat: top bar, icon rail, command search and the approval card. */
 import { Bot, Box, FileText, Folder, Gauge, Globe, ListChecks, MessageSquare, Plug, Plus, Search, Settings as Cog, SunMoon, Terminal } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { agentFolder, setAgentFolder, systemStats, type SystemStats } from '../lib/api';
+import { listFiles, systemStats, type SystemStats } from '../lib/api';
 import * as approval from '../lib/approval';
 import { Logo, useDismiss } from './common';
 
@@ -30,22 +30,19 @@ export function Rail(props: { active: Section; agent: boolean; onPick: (s: Secti
   );
 }
 
-/** The folder on this computer the AI reads and edits. */
-function FolderButton({ apiKey }: { apiKey: string }) {
-  const [folder, setFolder] = useState('');
-  useEffect(() => {
-    agentFolder(apiKey).then((r) => setFolder(r.folder), () => {});
-  }, [apiKey]);
+/** The folder this chat's AI reads and edits. */
+function FolderButton({ apiKey, folder, onFolder }: { apiKey: string; folder: string; onFolder: (folder: string) => void }) {
   const pick = async () => {
     // The desktop app has a real folder picker. It has no prompt().
     const next = window.wolfrasDesktop
       ? await window.wolfrasDesktop.pickFolder()
-      : prompt('Full path of the folder to work in (leave empty for the private workspace):', folder);
+      : prompt('Full path of the folder for this chat (leave empty for the built-in workspace):', folder);
     if (next === null) return;
-    setAgentFolder(apiKey, next).then((r) => setFolder(r.folder), (e: Error) => alert(e.message));
+    // The server says whether it can work there before the chat remembers it.
+    listFiles(apiKey, next, '').then(() => onFolder(next), (e: Error) => alert(e.message));
   };
   return (
-    <button type="button" className="button" aria-label="Working folder" title={folder || 'Private workspace'} onClick={() => void pick()}>
+    <button type="button" className="button" aria-label="Working folder" title={folder || 'Built-in workspace'} onClick={() => void pick()}>
       <Folder size={15} /> {folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'Workspace'}
     </button>
   );
@@ -87,6 +84,8 @@ export function TopBar(props: {
   model: string;
   speed: number | null;
   busy: boolean;
+  folder: string;
+  onFolder: (folder: string) => void;
   onSearch: () => void;
   onStopAll: () => void;
 }) {
@@ -96,7 +95,7 @@ export function TopBar(props: {
       <strong>Wolfras AI</strong>
       <button className="command-button" onClick={props.onSearch}><Search size={15} /> <span>Search or run a command</span><kbd>Ctrl K</kbd></button>
       <span className="grow" />
-      {props.agent && <FolderButton apiKey={props.apiKey} />}
+      {props.agent && <FolderButton apiKey={props.apiKey} folder={props.folder} onFolder={props.onFolder} />}
       {props.admin && <Advanced apiKey={props.apiKey} model={props.model} speed={props.speed} />}
       <button className="stop-all" disabled={!props.busy} onClick={props.onStopAll}>Stop all</button>
     </header>
@@ -143,14 +142,16 @@ export function ApprovalCard() {
   return (
     <section className="approval" aria-label="Permission request">
       <strong><Bot size={16} /> Allow the AI to use {request.name}?</strong>
+      {request.chat && <span className="help">In the chat "{request.chat.title}"</span>}
       <pre>{command ?? JSON.stringify(request.args, null, 2).slice(0, 1500)}</pre>
+      {approval.runsAsRoot(request.args) && <p className="term-code">Runs as root: it can reach your whole computer, even from the sandbox.</p>}
       <p className="help">{request.sandboxed ? 'Runs inside the sandbox.' : 'This acts on your computer or the internet. Read it before you allow it.'}</p>
       <div>
         <button className="allow" onClick={() => request.answer(true)}>Allow once</button>
         <button
           className="button"
           onClick={() => {
-            approval.allowForTask(request.name);
+            approval.allowForTask(request);
             request.answer(true);
           }}
         >

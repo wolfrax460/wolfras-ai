@@ -74,17 +74,60 @@ export interface AgentDefinition {
   function: { name: string; description: string; parameters: object };
 }
 export const agentTools = (key: string) => json<{ tools: AgentDefinition[] }>('/api/agent/tools', key);
-export const agentCall = (key: string, name: string, args: unknown, approved: boolean, signal?: AbortSignal) =>
+export const agentCall = (key: string, name: string, args: unknown, approved: boolean, signal?: AbortSignal, folder?: string) =>
   json<{ text?: string; needsApproval?: boolean; sandboxed?: boolean; edit?: boolean }>('/api/agent/call', key, {
     method: 'POST',
-    json: { name, arguments: args, approved },
+    json: { name, arguments: args, approved, folder },
     signal,
   });
 
-export const agentFolder = (key: string) => json<{ folder: string }>('/api/agent/folder', key);
+export const agentFolder = (key: string) => json<{ folder: string; chosen: boolean }>('/api/agent/folder', key);
 export const setAgentFolder = (key: string, folder: string) =>
   json<{ folder: string }>('/api/agent/folder', key, { method: 'POST', json: { folder } });
-export const agentContext = (key: string) => json<{ text: string }>('/api/agent/context', key);
+/** `folder` is the chat's own; left out, the computer's default is used. */
+const query = (values: Record<string, string | undefined>) => {
+  const given = Object.entries(values).filter((v): v is [string, string] => v[1] !== undefined);
+  return given.length ? `?${new URLSearchParams(given)}` : '';
+};
+export const agentContext = (key: string, folder?: string) => json<{ text: string }>(`/api/agent/context${query({ folder })}`, key);
+export interface Entry {
+  name: string;
+  dir: boolean;
+}
+export const listFiles = (key: string, folder: string | undefined, path: string, filter?: string) =>
+  json<{ entries: Entry[]; matches: string[] }>(`/api/files${query({ folder, path, filter })}`, key);
+export const fileContent = (key: string, folder: string | undefined, path: string) =>
+  json<{ text: string }>(`/api/files/content${query({ folder, path })}`, key);
+export const createChatFolder = (key: string, id: string, title: string) =>
+  json<{ folder: string }>('/api/agent/chat-folder', key, { method: 'POST', json: { id, title } });
+export const saveTranscript = (key: string, body: { folder?: string; id: string; title: string; markdown: string }) =>
+  json<{ file: string }>('/api/agent/transcript', key, { method: 'POST', json: body });
+export const terminalShells = (key: string) => json<{ shells: string[] }>('/api/terminal', key);
+export async function runTerminal(
+  key: string,
+  body: { target: string; command: string; cwd: string; root: boolean; folder?: string },
+  signal: AbortSignal,
+  onText: (text: string) => void,
+): Promise<{ code: number | null; cwd: string }> {
+  const res = await send('/api/terminal', key, { method: 'POST', json: body, signal });
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let tail: string | null = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (tail !== null) tail += value;
+    else {
+      // What follows the last record separator says how it ended.
+      const at = value.indexOf('\x1e');
+      if (at < 0) onText(value);
+      else {
+        onText(value.slice(0, at));
+        tail = value.slice(at + 1);
+      }
+    }
+  }
+  return tail ? (JSON.parse(tail) as { code: number | null; cwd: string }) : { code: -1, cwd: body.cwd };
+}
 
 export interface Answer {
   content?: string;
@@ -185,7 +228,7 @@ export interface FileChange {
   after: string;
 }
 export const systemStats = (key: string) => json<SystemStats>('/api/system', key);
-export const agentChanges = (key: string) => json<{ changes: FileChange[] }>('/api/agent/changes', key);
+export const agentChanges = (key: string, folder?: string) => json<{ changes: FileChange[] }>(`/api/agent/changes${query({ folder })}`, key);
 export const agentUndo = (key: string) => json<{ restored: number }>('/api/agent/undo', key, { method: 'POST' });
 export const agentStop = (key: string) => json('/api/agent/stop', key, { method: 'POST' });
 export const setLocalModel = (key: string, on: boolean) => json('/api/local-model', key, { method: 'POST', json: { on } });

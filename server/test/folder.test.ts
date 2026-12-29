@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -32,5 +32,26 @@ describe('working folder', () => {
     expect(await agent.call('read_file', { path: 'app.js', from_line: next }, false)).toContain(`line ${next + 1}`);
     agent.setFolder('');
     expect(agent.folder()).toBe('');
+  });
+});
+
+describe('a folder for each chat', () => {
+  it('is made under the default folder, needs no asking, and keeps a copy of the chat', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'wai-chats-'));
+    const agent = createAgent(loadConfig({ DATA_DIR: join(base, 'data') }));
+    const folder = agent.createFolder('abc123def', 'Build: a <site>?');
+    expect(folder.replace(/\\/g, '/')).toContain('workspace/wolfras-workspaces/Build a site abc123');
+    await agent.within(folder, async () => {
+      expect(agent.needsApproval('write_file', {})).toBe(false);
+      await agent.call('write_file', { path: 'a.txt', content: 'x' }, false);
+      expect(agent.transcript('abc123def', 'Build', '# Build')).toMatch(/^wolfras-chats\//);
+    });
+    expect(existsSync(join(folder, 'a.txt'))).toBe(true);
+  });
+  it('still refuses the app itself', () => {
+    const base = mkdtempSync(join(tmpdir(), 'wai-chats-'));
+    const agent = createAgent(loadConfig({ DATA_DIR: join(base, 'data') }));
+    mkdirSync(join(base, 'data'), { recursive: true });
+    expect(() => agent.within(join(base, 'data'), () => 1)).toThrow(/overlaps/);
   });
 });

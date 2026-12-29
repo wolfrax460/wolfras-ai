@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Import failed. The flash disk should be format
 
 $setup = @'
 set -e
-apk add --no-cache bash coreutils curl git jq python3 py3-pip nodejs npm build-base ripgrep zip unzip openssh-client
+apk add --no-cache sudo bash coreutils curl git jq python3 py3-pip nodejs npm build-base ripgrep zip unzip openssh-client
 adduser -D -u 1000 wolf
 mkdir -p /workspace
 printf '[automount]\nenabled=false\nmountFsTab=false\n[interop]\nenabled=false\nappendWindowsPath=false\n[user]\ndefault=wolf\n' > /etc/wsl.conf

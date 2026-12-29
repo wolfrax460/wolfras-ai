@@ -1,7 +1,7 @@
 /** The Wolfras AI window. It starts the engine and the server, and stops them when it closes. */
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
-const { existsSync, mkdirSync, readdirSync, readFileSync } = require('node:fs');
+const { existsSync, mkdirSync, readdirSync, readFileSync, statSync } = require('node:fs');
 const { createServer } = require('node:net');
 const { totalmem } = require('node:os');
 const { join, parse, resolve } = require('node:path');
@@ -154,6 +154,28 @@ ipcMain.handle('pick-folder', async (event) => {
   if (response !== 0) return null;
   const picked = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
   return picked.canceled ? null : picked.filePaths[0];
+});
+// Opens the working folder in another program. The folder is never put on a command line.
+ipcMain.handle('open-in', async (event, app, folder) => {
+  if (!ours(event)) return;
+  const dir = typeof folder === 'string' && folder ? folder : join(data, 'workspace');
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return;
+  const fail = (text) => dialog.showErrorBox('Could not open the folder', `${text}\n\nFolder: ${dir}`);
+  if (app === 'explorer') {
+    const error = await shell.openPath(dir);
+    if (error) fail(error);
+  } else if (app === 'powershell') {
+    spawn('cmd.exe', ['/c', 'start', '', 'powershell.exe'], { cwd: dir, stdio: 'ignore' }).on('error', (e) => fail(e.message));
+  } else if (app === 'vscode') {
+    const code = [process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles]
+      .filter(Boolean)
+      .map((base) => join(base, 'Microsoft VS Code', 'Code.exe'))
+      .find(existsSync);
+    if (!code) return fail('VS Code was not found in its usual places.');
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    spawn(code, [dir], { env, detached: true, stdio: 'ignore' }).on('error', (e) => fail(e.message)).unref();
+  }
 });
 // Native boxes: the browser's own confirm() leaves an app window unable to type on Windows.
 ipcMain.on('confirm', (event, message) => {

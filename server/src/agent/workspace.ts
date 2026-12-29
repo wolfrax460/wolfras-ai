@@ -63,6 +63,28 @@ export class Workspace {
     }
   }
 
+  /** One level of the folder, folders first. */
+  list(dir: string): { name: string; dir: boolean }[] {
+    const at = this.path(dir);
+    if (!existsSync(at) || !statSync(at).isDirectory()) throw new ToolError('No such folder');
+    return readdirSync(at, { withFileTypes: true })
+      .map((e) => ({ name: e.name, dir: e.isDirectory() }))
+      .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
+      .slice(0, 500);
+  }
+
+  /** Paths whose name has the filter in it. */
+  names(filter: string): string[] {
+    const root = this.path('.');
+    const out: string[] = [];
+    for (const file of this.walk(root)) {
+      const name = relative(root, file).split(sep).join('/');
+      if (name.toLowerCase().includes(filter.toLowerCase())) out.push(name);
+      if (out.length >= 200) break;
+    }
+    return out;
+  }
+
   /** File names, or matching lines when a phrase is given. */
   search(phrase = ''): string {
     const root = this.path('.');

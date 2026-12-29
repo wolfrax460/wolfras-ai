@@ -8,6 +8,7 @@ import { modelName } from './lib/models';
 import type { Attachment, ModelEntry, ServerInfo, Settings } from './lib/types';
 import { useChat } from './lib/useChat';
 import { Composer } from './ui/Composer';
+import { FirstRun } from './ui/FirstRun';
 import { Messages } from './ui/Messages';
 import { LiveView, type LiveTab, type ToolStep } from './ui/LiveView';
 import { SettingsModal, type Tab } from './ui/Settings';
@@ -124,9 +125,21 @@ export function App({ initial }: { initial: Settings }) {
 
   // Outside models are assumed to see images and call tools; their thinking is not ours to set.
   const outside = !!info?.externalModels.includes(settings.externalModel);
-  const caps = outside ? OUTSIDE_CAPS : (info?.capabilities ?? null);
-  const chat = useChat(settings, caps, connect, !!info?.agent);
+  const capsFor = useCallback(
+    (model: string) => (info?.externalModels.includes(model) ? OUTSIDE_CAPS : (info?.capabilities ?? null)),
+    [info],
+  );
+  const caps = capsFor(settings.externalModel);
+  // The folder picked for a chat not yet started, and this computer's default.
+  const [newFolder, setNewFolder] = useState<string>();
+  const [home, setHome] = useState<{ folder: string; chosen: boolean } | null>(null);
+  const chat = useChat(settings, capsFor, connect, !!info?.agent, newFolder);
   const currentId = chat.current?.id;
+  const chatFolder = chat.current ? chat.current.folder : newFolder;
+  const shownFolder = chatFolder ?? home?.folder ?? '';
+  useEffect(() => {
+    if (info?.agent) api.agentFolder(key).then(setHome, () => {});
+  }, [info?.agent, key]);
 
   useEffect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -150,24 +163,32 @@ export function App({ initial }: { initial: Settings }) {
     setAtBottom(true);
   }, [currentId]);
 
-  // Messages written while the model loads or another reply runs, sent one at a time.
+  // Opening a chat brings back the model it was using.
+  const chatModel = chat.current?.model;
+  useEffect(() => {
+    if (chatModel !== undefined && (chatModel === '' || info?.externalModels.includes(chatModel))) update({ externalModel: chatModel });
+  }, [currentId]);
+
+  // Messages written while the model loads or their chat is busy, sent in order.
   const sendingQueued = useRef(false);
   useEffect(() => {
-    const first = queue[0];
-    if (status !== 'ok' || !first || chat.generating || sendingQueued.current) return;
+    const first = queue.find((q) => !(q.target && chat.isRunning(q.target)));
+    if (status !== 'ok' || !first || sendingQueued.current) return;
     sendingQueued.current = true;
-    setQueue((q) => q.slice(1));
+    setQueue((q) => q.filter((x) => x !== first));
     void chat.send(first.text, first.files, first.target).finally(() => (sendingQueued.current = false));
   }, [status, queue, chat]);
 
-  const wasLive = useRef<string | null>(null);
+  const wasRunning = useRef<string[]>([]);
+  const runningIds = chat.running.map((r) => r.id).join(' ');
   useEffect(() => {
-    const before = wasLive.current;
-    wasLive.current = chat.liveId;
-    if (!before || before === chat.liveId) return;
-    approval.endTask();
-    setFinished((list) => [before, ...list.filter((id) => id !== before)]);
-  }, [chat.liveId]);
+    const before = wasRunning.current;
+    wasRunning.current = runningIds ? runningIds.split(' ') : [];
+    for (const done of before.filter((id) => !wasRunning.current.includes(id))) {
+      approval.endTask(done);
+      setFinished((list) => [done, ...list.filter((id) => id !== done)]);
+    }
+  }, [runningIds]);
 
   // Everything the tools did in the chat on screen.
   const steps = useMemo(
@@ -177,8 +198,8 @@ export function App({ initial }: { initial: Settings }) {
   const results = steps.filter((t) => t.result !== undefined).length;
   const agentOn = !!info?.agent;
   const refreshChanges = useCallback(() => {
-    if (agentOn) void api.agentChanges(key).then((r) => setChanges(r.changes), () => {});
-  }, [agentOn, key]);
+    if (agentOn) void api.agentChanges(key, chatFolder).then((r) => setChanges(r.changes), () => {});
+  }, [agentOn, key, chatFolder]);
   useEffect(refreshChanges, [refreshChanges, results, chat.generating]);
 
   let todos: Todo[] = [];
@@ -197,7 +218,7 @@ export function App({ initial }: { initial: Settings }) {
 
   const stopAll = () => {
     setQueue([]);
-    chat.stop();
+    chat.stopAll();
     if (agentOn) void api.agentStop(key).catch(() => {});
   };
 
@@ -207,7 +228,7 @@ export function App({ initial }: { initial: Settings }) {
   };
 
   const openFile = (path: string) => {
-    void api.agentCall(key, 'read_file', { path }, false).then((r) => {
+    void api.agentCall(key, 'read_file', { path }, false, undefined, chatFolder).then((r) => {
       setFile({ path, text: r.text ?? '' });
       setLiveTab('Code');
       setLiveOpen(true);
@@ -264,6 +285,7 @@ export function App({ initial }: { initial: Settings }) {
 
   const openChat = (id: string | null) => {
     setDrawer(false);
+    setNewFolder(undefined);
     void chat.open(id);
   };
 
@@ -281,12 +303,18 @@ export function App({ initial }: { initial: Settings }) {
       settings={settings}
       caps={caps}
       externalModels={info?.externalModels ?? []}
-      onMode={info?.agent && settings.agentTools && settings.toolsEnabled ? (permissionMode) => update({ permissionMode }) : undefined}
+      onMode={info?.agent && settings.agentTools && settings.toolsEnabled
+        ? (permissionMode) => {
+            const warning = 'Bypass permissions: the AI will run commands, change files and send data without asking, on this computer, as root if it wants. A web page it reads could trick it into doing harm. Turn it on?';
+            if (permissionMode !== 'bypass' || confirm(warning)) update({ permissionMode });
+          }
+        : undefined}
       ready={status === 'ok' || status === 'loading'}
       generating={chat.generating}
       models={info?.admin ? models : []}
       onPickModel={(id) => {
         update({ externalModel: id.includes('::') ? id : '' });
+        void chat.setModel(id.includes('::') ? id : '');
         if (id && !id.includes('::')) {
           external.current = '';
           void api.modelAction(key, 'load', id).then(connect, connect);
@@ -359,8 +387,8 @@ export function App({ initial }: { initial: Settings }) {
   const modelLabel = outside
     ? settings.externalModel.replace('::', ': ')
     : modelName(models.find((m) => m.active)?.id ?? 'Wolfras AI', settings.modelNames);
-  const running = chat.liveId ? liveLabel(chat.liveMessages) : '';
   const progress = todos.length && chat.generatingHere ? todos.filter((t) => t.done).length / todos.length : null;
+  const running = chat.running.map((r) => ({ id: r.id, status: liveLabel(r.messages), progress: r.id === currentId ? progress : null }));
 
   return (
     <div className="app">
@@ -368,9 +396,11 @@ export function App({ initial }: { initial: Settings }) {
         apiKey={key}
         admin={!!info?.admin}
         agent={agentOn && settings.agentTools && settings.toolsEnabled}
+        folder={shownFolder}
+        onFolder={(folder) => (chat.current ? void chat.setFolder(folder) : setNewFolder(folder))}
         model={modelLabel}
         speed={timings?.predicted_per_second ?? null}
-        busy={chat.generating || queue.length > 0}
+        busy={chat.running.length > 0 || queue.length > 0}
         onSearch={() => setPalette(true)}
         onStopAll={stopAll}
       />
@@ -382,15 +412,15 @@ export function App({ initial }: { initial: Settings }) {
           <Sidebar
             chat={chat}
             panel={panel}
-            status={running}
-            progress={progress}
+            running={running}
             queue={queue.map((q) => ({
               id: q.id,
               text: q.text,
-              label: status === 'loading' ? 'Waits for the model to load' : 'Waits for the running reply',
+              label: status === 'loading' ? 'Waits for the model to load' : 'Waits for this chat to finish',
             }))}
             finished={finished}
             apiKey={key}
+            folder={chatFolder}
             onNew={() => openChat(null)}
             onOpen={openChat}
             onUnqueue={(id) => setQueue((q) => q.filter((x) => x.id !== id))}
@@ -443,6 +473,10 @@ export function App({ initial }: { initial: Settings }) {
         </main>
         {liveOpen && (
           <LiveView
+            apiKey={key}
+            admin={agentOn}
+            folder={chatFolder}
+            shownFolder={shownFolder}
             tab={liveTab}
             onTab={setLiveTab}
             onClose={() => setLiveOpen(false)}
@@ -455,6 +489,9 @@ export function App({ initial }: { initial: Settings }) {
           />
         )}
       </div>
+      {agentOn && settings.agentTools && settings.toolsEnabled && home && !home.chosen && (
+        <FirstRun apiKey={key} onDone={(folder) => setHome({ folder, chosen: true })} />
+      )}
       {palette && (
         <Palette
           onClose={() => setPalette(false)}
@@ -464,6 +501,7 @@ export function App({ initial }: { initial: Settings }) {
             { label: 'Switch light or dark mode', run: () => pick('theme') },
             { label: 'Show file changes', run: () => openLive('Code') },
             { label: 'Open the terminal view', run: () => openLive('Terminal') },
+            { label: 'Browse the files', run: () => openLive('Files') },
             { label: 'Open the browser view', run: () => openLive('Browser') },
             { label: 'Manage models', run: () => openSettings('Models') },
             { label: 'Add an external API key', run: () => openSettings('Models') },

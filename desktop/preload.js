@@ -5,4 +5,5 @@ contextBridge.exposeInMainWorld('wolfrasDesktop', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   confirm: (message) => ipcRenderer.sendSync('confirm', message),
   alert: (message) => ipcRenderer.sendSync('alert', message),
+  openIn: (app, folder) => ipcRenderer.invoke('open-in', app, folder),
 });

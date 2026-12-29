@@ -39,8 +39,8 @@ export interface Settings {
   agentTools: boolean;
   /** "provider::model" for an outside API; empty for the local model. */
   externalModel: string;
-  /** ask: approve each action. auto: commands inside a sandbox run without asking. plan: look, don't change. */
-  permissionMode: 'ask' | 'edits' | 'auto' | 'plan';
+  /** bypass: nothing is asked. ask: approve each action. auto: commands inside a sandbox run without asking. plan: look, don't change. */
+  permissionMode: 'ask' | 'edits' | 'auto' | 'plan' | 'bypass';
 }
 
 export interface Attachment {
@@ -95,6 +95,10 @@ export interface Conversation {
   title: string;
   createdAt: number;
   updatedAt: number;
+  /** The outside model this chat uses; '' is the local one. */
+  model?: string;
+  /** The folder this chat works in. '' is the built-in workspace; unset follows the computer's default. */
+  folder?: string;
   /** Last message of the branch being shown. */
   leafId: string | null;
 }

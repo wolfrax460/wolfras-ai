@@ -15,22 +15,22 @@ export interface Queued {
 interface Props {
   chat: Chat;
   panel: 'chats' | 'tasks' | 'files';
-  /** What the running reply is doing right now. */
-  status: string;
-  progress: number | null;
+  /** What each running reply is doing right now. */
+  running: { id: string; status: string; progress: number | null }[];
   queue: Queued[];
   finished: string[];
   apiKey: string;
+  folder: string | undefined;
   onNew: () => void;
   onOpen: (id: string) => void;
   onUnqueue: (id: string) => void;
   onFile: (path: string) => void;
 }
 
-function Files({ apiKey, onFile }: { apiKey: string; onFile: (path: string) => void }) {
+function Files({ apiKey, folder, onFile }: { apiKey: string; folder: string | undefined; onFile: (path: string) => void }) {
   const [files, setFiles] = useState<string[] | null>(null);
-  const load = () => void agentCall(apiKey, 'list_files', {}, false).then((r) => setFiles(r.text && r.text !== 'Nothing found' ? r.text.split('\n') : []), () => setFiles([]));
-  useEffect(load, [apiKey]);
+  const load = () => void agentCall(apiKey, 'list_files', {}, false, undefined, folder).then((r) => setFiles(r.text && r.text !== 'Nothing found' ? r.text.split('\n') : []), () => setFiles([]));
+  useEffect(load, [apiKey, folder]);
   return (
     <>
       <h2>Files <button className="button small" onClick={load}>Refresh</button></h2>
@@ -72,14 +72,16 @@ export function Sidebar(props: Props) {
     <aside className="sidebar">
       <button className="new-task" onClick={props.onNew}><Plus size={16} /> New task</button>
 
-      {chat.liveId && (
+      {props.running.length > 0 && (
         <>
           <h2>Running</h2>
-          <button className="running-card" onClick={() => props.onOpen(chat.liveId!)}>
-            <strong>{title(chat.liveId)}</strong>
-            <span className="help">{props.status}</span>
-            <span className={`bar ${props.progress === null ? 'moving' : ''}`}><span style={{ width: `${(props.progress ?? 0.3) * 100}%` }} /></span>
-          </button>
+          {props.running.map((r) => (
+            <button key={r.id} className="running-card" onClick={() => props.onOpen(r.id)}>
+              <strong>{title(r.id)}</strong>
+              <span className="help">{r.status}</span>
+              <span className={`bar ${r.progress === null ? 'moving' : ''}`}><span style={{ width: `${(r.progress ?? 0.3) * 100}%` }} /></span>
+            </button>
+          ))}
         </>
       )}
       {props.queue.length > 0 && (
@@ -94,7 +96,7 @@ export function Sidebar(props: Props) {
         </>
       )}
 
-      {props.panel === 'files' && <Files apiKey={props.apiKey} onFile={props.onFile} />}
+      {props.panel === 'files' && <Files apiKey={props.apiKey} folder={props.folder} onFile={props.onFile} />}
       {props.panel === 'tasks' && (
         <>
           <h2>Finished since you opened the app</h2>
@@ -123,7 +125,10 @@ export function Sidebar(props: Props) {
                   />
                 ) : (
                   <>
-                    <button className="title" onClick={() => props.onOpen(c.id)}>{c.title}</button>
+                    <button className="title" title={c.folder || undefined} onClick={() => props.onOpen(c.id)}>
+                      {c.title}
+                      {c.folder && !/[\\/]wolfras-workspaces[\\/]/.test(c.folder) && <small>{c.folder.split(/[\\/]/).filter(Boolean).at(-1)}</small>}
+                    </button>
                     <button className="more" aria-label={`Options for ${c.title}`} onClick={() => setMenu(menu === c.id ? null : c.id)}>
                       <MoreHorizontal size={16} />
                     </button>

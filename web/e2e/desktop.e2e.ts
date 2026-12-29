@@ -31,6 +31,12 @@ async function launch() {
   });
   const page = await app.firstWindow();
   await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor({ timeout: 60_000 });
+  // Asked once per computer, then remembered.
+  const first = page.getByRole('dialog', { name: 'Choose a workspace' });
+  if (await first.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+    await first.getByRole('button', { name: 'Use the built-in workspace' }).click();
+    await first.waitFor({ state: 'detached' });
+  }
   return { app, page };
 }
 
