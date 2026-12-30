@@ -6,6 +6,7 @@ const { createServer } = require('node:net');
 const { totalmem } = require('node:os');
 const { join, parse, resolve } = require('node:path');
 const { parseEnv } = require('node:util');
+const { createTerminals } = require('./terminals');
 
 // Packed, this file is in <folder>/resources/app. From the source it is in <folder>/desktop.
 const root = [resolve(__dirname, '../..'), resolve(__dirname, '..')].find((d) => existsSync(join(d, 'server', 'dist', 'index.js')));
@@ -13,6 +14,7 @@ const data = join(root ?? __dirname, 'data');
 // Chats and window settings live next to the app, so a flash disk carries them.
 app.setPath('userData', join(data, 'app-window'));
 
+let terminals = null;
 let window = null;
 let server = null;
 let llama = null;
@@ -107,6 +109,7 @@ async function stopAll() {
     server.send('quit');
     await Promise.race([gone, new Promise((done) => setTimeout(done, 4000))]);
   }
+  terminals?.stop();
   killTree(server);
   killTree(llama);
 }
@@ -186,8 +189,25 @@ ipcMain.on('alert', (event, message) => {
   event.returnValue = null;
 });
 
+ipcMain.handle('term-shells', (event) => (ours(event) ? terminals.shells() : []));
+ipcMain.handle('term-open', async (event, id, folder, cols, rows) => {
+  if (!ours(event)) return { error: 'Not allowed' };
+  const send = (channel, ...args) => window?.webContents.send(channel, ...args);
+  try {
+    const key = await terminals.open(String(id), typeof folder === 'string' ? folder : '', cols, rows,
+      (k, data) => send('term-data', k, data), (k, code) => send('term-exit', k, code));
+    return { key };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+ipcMain.on('term-write', (event, key, data) => ours(event) && terminals.write(key, data));
+ipcMain.on('term-resize', (event, key, cols, rows) => ours(event) && terminals.resize(key, cols, rows));
+ipcMain.on('term-kill', (event, key) => ours(event) && terminals.kill(key));
+
 async function start() {
   if (!root) throw new Error('The server is missing. Run the installer again.');
+  terminals = createTerminals(root);
   createWindow();
   const env = settings();
   const temp = join(data, 'temp');

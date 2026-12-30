@@ -63,6 +63,23 @@ assert.equal(await page.evaluate(() => confirm('again?')), false, 'confirm() goe
 console.log('ok  folder picker and confirm box');
 if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'desktop-app.png') });
 
+// A real shell on this computer: type a command and read what it prints.
+if (!(await page.getByRole('tab', { name: 'Terminal' }).isVisible())) await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+await page.getByRole('tab', { name: 'Terminal' }).click();
+const shellName = process.platform === 'win32' ? ['Command Prompt', 'PowerShell'] : ['bash'];
+for (const name of shellName) {
+  if (!(await page.getByRole('menu', { name: 'Shells' }).isVisible())) await page.getByRole('button', { name: 'New terminal' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+  const rows = page.locator('.pty .xterm-rows');
+  await rows.filter({ hasText: /[$>#]/ }).waitFor({ timeout: 30_000 });
+  // The sum is only in the output, never in the typed line.
+  await page.keyboard.type(name === 'Command Prompt' ? 'set /a 6000+789' : 'echo $((6000+789))');
+  await page.keyboard.press('Enter');
+  await rows.filter({ hasText: '6789' }).waitFor({ timeout: 30_000 });
+  console.log(`ok  a real ${name} terminal ran a command`);
+}
+if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'desktop-terminal.png') });
+
 await app.close();
 assert.equal(await listening(), false, 'the server stops with the window');
 console.log('ok  closing the window stops the server');

@@ -305,3 +305,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   .modal section { padding: 16px; }
   .input-bar textarea, input, select { font-size: 16px; }
 }
+.live-body > .terminals { flex: 1 0 260px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.pty-tabs, .pty-menu { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.pty-tab { display: inline-flex; border: 1px solid var(--line, #2a3350); border-radius: 6px; opacity: 0.65; }
+.pty-tab.on { opacity: 1; }
+.pty-tab button { background: none; border: 0; color: inherit; padding: 3px 7px; cursor: pointer; font-size: 12px; }
+.pty-host { flex: 1; min-height: 0; background: #0b1020; border-radius: 6px; overflow: hidden; }
+.pty { height: 100%; padding: 4px; box-sizing: border-box; }
+.pty .xterm { height: 100%; }

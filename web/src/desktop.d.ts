@@ -5,5 +5,14 @@ interface Window {
     confirm: (message: string) => boolean;
     alert: (message: string) => void;
     openIn: (app: 'explorer' | 'vscode' | 'powershell', folder: string) => Promise<void>;
+    terminal: {
+      shells: () => Promise<{ id: string; label: string }[]>;
+      open: (id: string, folder: string, cols: number, rows: number) => Promise<{ key?: number; error?: string }>;
+      write: (key: number, data: string) => void;
+      resize: (key: number, cols: number, rows: number) => void;
+      kill: (key: number) => void;
+      onData: (listener: (key: number, data: string) => void) => void;
+      onExit: (listener: (key: number, code: number) => void) => void;
+    };
   };
 }

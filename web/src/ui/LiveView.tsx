@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { FileChange } from '../lib/api';
 import { diff } from '../lib/diff';
 import { FilesView } from './FilesView';
+import { Terminals } from './Terminals';
 import { TerminalView } from './TerminalView';
 import type { Step } from '../lib/activity';
 
@@ -90,11 +91,13 @@ export function LiveView(props: {
         {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} />}
         {props.tab === 'Terminal' && (
           <>
-            <details className="ai-runs" open={!props.admin || props.steps.some((s) => SHELL.has(s.name))}>
+            <details className="ai-runs" open={!props.admin || (!window.wolfrasDesktop && props.steps.some((s) => SHELL.has(s.name)))}>
               <summary>Commands the AI ran</summary>
               <Runs steps={props.steps.filter((s) => SHELL.has(s.name))} empty="Commands the AI runs show up here." />
             </details>
-            {props.admin && <TerminalView apiKey={props.apiKey} folder={props.folder} />}
+            {props.admin && (window.wolfrasDesktop
+              ? <Terminals api={window.wolfrasDesktop.terminal} folder={props.shownFolder} />
+              : <TerminalView apiKey={props.apiKey} folder={props.folder} />)}
           </>
         )}
         {props.tab === 'Browser' && <Runs steps={props.steps.filter((s) => WEB.has(s.name))} empty="Pages the AI reads show up here. Its browser also opens as a real window." />}

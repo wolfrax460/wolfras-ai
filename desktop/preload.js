@@ -6,4 +6,13 @@ contextBridge.exposeInMainWorld('wolfrasDesktop', {
   confirm: (message) => ipcRenderer.sendSync('confirm', message),
   alert: (message) => ipcRenderer.sendSync('alert', message),
   openIn: (app, folder) => ipcRenderer.invoke('open-in', app, folder),
+  terminal: {
+    shells: () => ipcRenderer.invoke('term-shells'),
+    open: (id, folder, cols, rows) => ipcRenderer.invoke('term-open', id, folder, cols, rows),
+    write: (key, data) => ipcRenderer.send('term-write', key, data),
+    resize: (key, cols, rows) => ipcRenderer.send('term-resize', key, cols, rows),
+    kill: (key) => ipcRenderer.send('term-kill', key),
+    onData: (listener) => ipcRenderer.on('term-data', (_event, key, data) => listener(key, data)),
+    onExit: (listener) => ipcRenderer.on('term-exit', (_event, key, code) => listener(key, code)),
+  },
 });

@@ -97,7 +97,9 @@ function electron(dest) {
   const inner = join(dest, 'resources', 'app');
   rmSync(inner, { recursive: true, force: true });
   mkdirSync(inner, { recursive: true });
-  for (const file of ['package.json', 'main.js', 'preload.js', 'icon.png']) copyFileSync(join(desktop, file), join(inner, file));
+  for (const file of ['package.json', 'main.js', 'preload.js', 'terminals.js', 'icon.png']) copyFileSync(join(desktop, file), join(inner, file));
+  // The terminal library. Its Windows programs come ready-made inside the package.
+  copyTree(join(desktop, 'node_modules', 'node-pty'), join(inner, 'node_modules', 'node-pty'));
   copyFileSync(join(desktop, 'icon.ico'), join(dest, 'wolfras.ico'));
   return exe;
 }
