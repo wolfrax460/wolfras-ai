@@ -83,7 +83,10 @@ function startServer(env) {
     const keep = (d) => (tail = (tail + d).slice(-1500));
     server.stdout.on('data', keep);
     server.stderr.on('data', keep);
-    server.on('message', (m) => m?.type === 'ready' && ready(m.url));
+    server.on('message', (m) => {
+      if (m?.type === 'ready') ready(m.url);
+      if (m?.type === 'approve') void approve(m);
+    });
     server.on('error', fail);
     server.on('exit', (code) => {
       if (quitting) return;
@@ -94,6 +97,26 @@ function startServer(env) {
       }
     });
   });
+}
+
+/** Asks the owner about something Claude wants to do. No answer in time is a no. */
+async function approve({ id, title, detail, seconds }) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), seconds * 1000);
+  let ok = false;
+  try {
+    window?.flashFrame(true);
+    if (window?.isMinimized()) window.restore();
+    const options = { type: 'warning', title: 'Claude', message: String(title), detail: String(detail), buttons: ['Allow', 'Deny'], defaultId: 1, cancelId: 1, noLink: true, signal: stop.signal };
+    const { response } = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+    // An aborted box answers with the cancel button.
+    ok = response === 0 && !stop.signal.aborted;
+  } catch {
+    // Closed while the app was closing.
+  }
+  clearTimeout(timer);
+  window?.flashFrame(false);
+  if (server?.connected) server.send({ type: 'approved', id, ok });
 }
 
 /** Ends a program and everything it started. */

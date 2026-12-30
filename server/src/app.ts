@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { createAgent } from './agent/tools.js';
+import { createConnector, type ConnectorSettings } from './connector.js';
 import { ToolError } from './agent/workspace.js';
 import { BadRequest, buildExternalBody, buildUpstreamBody, PUBLIC_MODEL, publicError, publicResponse, publicSseLine } from './chat.js';
 import type { Config } from './config.js';
@@ -69,6 +70,9 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   const providers = new ProviderStore(config.dataDir);
   const agent = createAgent(config);
   app.addHook('onClose', () => agent.close());
+  const connector = createConnector(config);
+  connector.start();
+  app.addHook('onClose', () => connector.stop());
 
   app.decorateRequest('key', null);
 
@@ -454,6 +458,17 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         return fail(reply, 500, (error as Error).message);
       }
       return { opened: true };
+    });
+    /** Claude on claude.ai reaching this computer, through the owner's own connector server. */
+    app.get('/api/connector', { onRequest: adminOnly }, async () => connector.view());
+    app.put<{ Body: Partial<ConnectorSettings> }>('/api/connector', { onRequest: adminOnly }, async (req) => {
+      try {
+        connector.save(req.body ?? {});
+      } catch (error) {
+        if (error instanceof ToolError) throw new BadRequest(error.message);
+        throw error;
+      }
+      return connector.view();
     });
     app.get('/api/terminal', { onRequest: adminOnly }, async () => ({ shells: agent.shells() }));
     // Output is sent as it arrives. The last line, after a record separator, says where it ended.

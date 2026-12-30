@@ -1,0 +1,43 @@
+# Wolfras Connector
+
+Lets Claude (claude.ai, including the Free plan) work with files and commands on your computer.
+
+    Claude  ->  this connector (your cloud server)  <-  Wolfras AI (your computer)
+
+Your computer connects out to the server, so it needs no public address and no open port.
+The server stores no files; it only passes requests on. It does see them as they pass, so host it on a server you control.
+
+## 1. On your cloud server
+
+You need Docker and a domain (or subdomain) whose DNS points at the server, with ports 80 and 443 open.
+
+    git clone <your wolfras-ai repo> && cd wolfras-ai/connector
+    cp .env.example .env
+    openssl rand -hex 32          # put this in AGENT_TOKEN
+    nano .env                     # DOMAIN, PASSWORD, AGENT_TOKEN
+    docker compose up -d --build
+
+Check: open `https://YOUR-DOMAIN/health` — it shows `wolfras-connector`.
+
+Without Docker (or on a host like Render or Railway that gives you HTTPS): run `node relay.mjs`
+(Node 20 or newer) with `PUBLIC_URL`, `PASSWORD`, `AGENT_TOKEN` and `PORT` set. Run one copy only:
+it keeps waiting requests in memory.
+
+## 2. In Wolfras AI on your computer
+
+Settings > Claude: enter `https://YOUR-DOMAIN` and the same AGENT_TOKEN, add the folders, choose
+what is allowed, switch it on, and Save. It should say **Connected**. Keep the app open.
+
+## 3. In Claude
+
+Settings > Connectors > add a custom connector with the URL `https://YOUR-DOMAIN/mcp`.
+Claude opens a page from your server: type your PASSWORD. The Free plan allows one custom connector.
+
+Then ask, for example: "Use Wolfras to list my folders, then fix the bug in my project."
+
+## Safety
+
+- Folders limit the file tools only. **A command can reach anything your user can**, so leave commands on "Ask me" or "Off".
+- "Allow" means no question on your computer: then whoever controls your Claude account, or text that tricks Claude, can change files.
+- To cut access: switch it off in the app, or change PASSWORD or AGENT_TOKEN on the server and restart it (everyone is signed out).
+- Files Claude reads are sent to Claude, like anything you paste into a chat.

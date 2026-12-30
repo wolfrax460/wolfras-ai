@@ -46,6 +46,10 @@ There is no limit on tool calls in a reply. **Stop** ends one chat, **Stop all**
 
 The right panel has a **Terminal** for your own commands (Enter runs, "root" for installing packages; no interactive programs such as `vim`) and **Files**, with a filter and a viewer. In the desktop app, Files can open the folder in Explorer, VS Code or PowerShell.
 
+## Claude on claude.ai using this computer
+
+Claude (also on the Free plan) can read and change files and run commands here, through a small connector you host on your own server. Setup is in [connector/README.md](connector/README.md): start it on the server, fill in **Settings > Claude** in the app, then add `https://YOUR-DOMAIN/mcp` as a custom connector in Claude. The **Claude** tab on the right shows everything Claude does.
+
 ## Real terminals (desktop app)
 
 Open the **Terminal** tab and press **+**. You get the shells on this computer: PowerShell, Command Prompt, PowerShell 7 if installed, and every WSL distribution (Ubuntu, Kali and so on). Each tab starts in the chat's folder and stays running while you do other things. Ctrl+C copies selected text, otherwise it interrupts; Ctrl+V pastes. What you type there is not shown to the AI. In a normal web browser the tab keeps the simpler line-by-line terminal.

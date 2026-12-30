@@ -242,6 +242,35 @@ export function App({ initial }: { initial: Settings }) {
     setDrawer(false);
   };
 
+  // Claude on claude.ai may be working here: watch, and open its tab when it does something.
+  const [claude, setClaude] = useState<api.ConnectorView | null>(null);
+  const claudeSeen = useRef<number | null>(null);
+  const claudeOn = !!claude?.settings.enabled;
+  useEffect(() => {
+    if (!agentOn) return;
+    let live = true;
+    const read = () =>
+      void api.connectorView(key).then(
+        (v) => {
+          if (!live) return;
+          setClaude(v);
+          const last = v.activity.at(-1)?.id ?? 0;
+          if (claudeSeen.current !== null && last > claudeSeen.current) {
+            setLiveTab('Claude');
+            setLiveOpen(true);
+          }
+          claudeSeen.current = last;
+        },
+        () => {},
+      );
+    read();
+    const timer = setInterval(read, claudeOn ? 1500 : 5000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [agentOn, key, claudeOn]);
+
   const openSettings = (tab: Tab) => {
     setDrawer(false);
     setSettingsTab(tab);
@@ -482,6 +511,8 @@ export function App({ initial }: { initial: Settings }) {
             onClose={() => setLiveOpen(false)}
             steps={steps}
             changes={changes}
+            claude={claude}
+            onClaudeSettings={() => openSettings('Claude')}
             file={file}
             onCloseFile={() => setFile(null)}
             used={used}

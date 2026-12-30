@@ -1,14 +1,15 @@
 /** What the AI is doing: changed files, commands, pages and every tool call. */
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useState } from 'react';
-import { openAgentBrowser, type FileChange } from '../lib/api';
+import { openAgentBrowser, type ConnectorView, type FileChange } from '../lib/api';
+import { ClaudeView } from './ClaudeView';
 import { diff } from '../lib/diff';
 import { FilesView } from './FilesView';
 import { Terminals } from './Terminals';
 import { TerminalView } from './TerminalView';
 import type { Step } from '../lib/activity';
 
-export type LiveTab = 'Code' | 'Files' | 'Terminal' | 'Browser' | 'Log';
+export type LiveTab = 'Claude' | 'Code' | 'Files' | 'Terminal' | 'Browser' | 'Log';
 export type ToolStep = Extract<Step, { kind: 'tool' }>;
 
 const SHELL = new Set(['run_command', 'run_code', 'run_javascript', 'command_output', 'stop_command']);
@@ -48,6 +49,8 @@ export function LiveView(props: {
   onClose: () => void;
   steps: ToolStep[];
   changes: FileChange[];
+  claude: ConnectorView | null;
+  onClaudeSettings: () => void;
   file: { path: string; text: string } | null;
   onCloseFile: () => void;
   used: number | null;
@@ -60,7 +63,7 @@ export function LiveView(props: {
   return (
     <section className={`live ${wide ? 'wide' : ''}`} aria-label="Live view">
       <div className="live-tabs" role="tablist">
-        {(['Code', 'Files', 'Terminal', 'Browser', 'Log'] as const).filter((t) => props.admin || t !== 'Files').map((t) => (
+        {(['Claude', 'Code', 'Files', 'Terminal', 'Browser', 'Log'] as const).filter((t) => props.admin || (t !== 'Files' && t !== 'Claude')).map((t) => (
           <button key={t} role="tab" aria-selected={props.tab === t} onClick={() => props.onTab(t)}>{t}</button>
         ))}
         <span className="grow" />
@@ -68,6 +71,7 @@ export function LiveView(props: {
         <button aria-label="Hide live view" title="Hide" onClick={props.onClose}><X size={16} /></button>
       </div>
       <div className="live-body">
+        {props.tab === 'Claude' && props.admin && <ClaudeView view={props.claude} onSettings={props.onClaudeSettings} />}
         {props.tab === 'Code' &&
           (props.file ? (
             <>
@@ -91,7 +95,11 @@ export function LiveView(props: {
           ) : (
             <p className="help">Files the AI changes show up here.</p>
           ))}
-        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} changed={props.changes.map((c) => c.path)} />}
+        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} changed={[
+          ...props.changes.map((c) => c.path),
+          // What Claude changed in this same folder.
+          ...(props.claude?.activity ?? []).filter((a) => a.change && a.folder === props.shownFolder).map((a) => a.detail),
+        ]} />}
         {props.tab === 'Terminal' && (
           <>
             <details className="ai-runs" open={!props.admin || (!window.wolfrasDesktop && props.steps.some((s) => SHELL.has(s.name)))}>

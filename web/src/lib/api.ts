@@ -101,6 +101,20 @@ export const fileContent = (key: string, folder: string | undefined, path: strin
 export const saveFile = (key: string, body: { folder?: string; path: string; text: string; was: string }) =>
   json<{ saved: boolean }>('/api/files/content', key, { method: 'PUT', json: body });
 export const openAgentBrowser = (key: string) => json<{ opened: boolean }>('/api/agent/browser', key, { method: 'POST', json: {} });
+export type Permission = 'off' | 'ask' | 'allow';
+export interface ConnectorView {
+  settings: { enabled: boolean; url: string; token: string; hasToken: boolean; folders: string[]; writes: Permission; commands: Permission };
+  status: string;
+  canAsk: boolean;
+  activity: {
+    id: number; time: number; tool: string; folder: string; detail: string;
+    state: 'waiting for you' | 'working' | 'done' | 'failed'; result: string;
+    change?: { before: string; after: string };
+  }[];
+}
+export const connectorView = (key: string) => json<ConnectorView>('/api/connector', key);
+export const saveConnector = (key: string, body: Partial<ConnectorView['settings']>) =>
+  json<ConnectorView>('/api/connector', key, { method: 'PUT', json: body });
 export const createChatFolder = (key: string, id: string, title: string) =>
   json<{ folder: string }>('/api/agent/chat-folder', key, { method: 'POST', json: { id, title } });
 export const saveTranscript = (key: string, body: { folder?: string; id: string; title: string; markdown: string }) =>
