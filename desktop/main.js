@@ -258,6 +258,10 @@ else {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
-    void stopAll().finally(() => app.exit());
+    void stopAll().finally(() => {
+      // Last resort, so a stuck library cannot leave the app running unseen.
+      setTimeout(() => process.kill(process.pid), 3000);
+      app.exit();
+    });
   });
 }

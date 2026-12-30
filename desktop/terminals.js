@@ -138,7 +138,12 @@ function createTerminals(root) {
     kill,
     /** Closes every terminal and stops the carried distributions, so the disk can be ejected. */
     stop() {
-      for (const key of [...running.keys()]) kill(key);
+      for (const [key, child] of [...running]) {
+        if (!windows) kill(key);
+        // While quitting, end the shell's processes directly: closing a ConPTY can stall the app.
+        else execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {});
+      }
+      running.clear();
       if (!windows) return;
       for (const c of carried()) {
         try {
