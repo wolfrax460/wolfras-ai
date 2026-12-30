@@ -101,7 +101,18 @@ export const fileContent = (key: string, folder: string | undefined, path: strin
   json<{ text: string }>(`/api/files/content${query({ folder, path })}`, key);
 export const saveFile = (key: string, body: { folder?: string; path: string; text: string; was: string }) =>
   json<{ saved: boolean }>('/api/files/content', key, { method: 'PUT', json: body });
-export const openAgentBrowser = (key: string) => json<{ opened: boolean }>('/api/agent/browser', key, { method: 'POST', json: {} });
+export interface BrowserView {
+  open: boolean;
+  choice: 'auto' | 'edge' | 'chrome';
+  running?: 'edge' | 'chrome' | null;
+  url?: string;
+  title?: string;
+  width?: number;
+  height?: number;
+  image?: string | null;
+}
+export const browserView = (key: string) => json<BrowserView>('/api/browser', key);
+export const browserInput = (key: string, action: object) => json<BrowserView>('/api/browser', key, { method: 'POST', json: action });
 export type Permission = 'off' | 'ask' | 'allow';
 export interface ConnectorView {
   settings: { enabled: boolean; url: string; token: string; hasToken: boolean; folders: string[]; writes: Permission; commands: Permission };

@@ -27,6 +27,8 @@ interface Props {
   onThinking: (level: ThinkingLevel) => void;
   onSend: (text: string, attachments: Attachment[]) => Promise<boolean>;
   onStop: () => void;
+  /** Holds a message until the reply being written is finished. */
+  onQueue: (text: string, attachments: Attachment[]) => void;
 }
 
 function Meter({ recording, onDone, onCancel }: { recording: Recording; onDone: () => void; onCancel: () => void }) {
@@ -195,6 +197,11 @@ export function Composer(props: Props) {
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
                 const modifier = e.ctrlKey || e.metaKey;
+                if (e.altKey && props.generating) {
+                  e.preventDefault();
+                  if (canSend) (props.onQueue(text.trim(), files), setText(''), setFiles([]));
+                  return;
+                }
                 if (settings.sendOnEnter ? !e.shiftKey : modifier) {
                   e.preventDefault();
                   if (canSend) void submit();
@@ -255,12 +262,20 @@ export function Composer(props: Props) {
                 </div>
               )}
             </div>
+            {props.generating && canSend && (
+              <button
+                className="button small queue-button" title="Send after this reply is finished (Alt+Enter)"
+                onClick={() => (props.onQueue(text.trim(), files), setText(''), setFiles([]))}
+              >
+                Queue
+              </button>
+            )}
             {props.generating && (
               <button className="round stop" aria-label="Stop" title="Stop this reply" onClick={props.onStop}><Square size={14} fill="currentColor" /></button>
             )}
             {(!props.generating || canSend) && (
               <button
-                className={`round send ${canSend ? 'active' : ''}`} aria-label="Send" title={props.generating ? 'Add to the queue' : 'Send'}
+                className={`round send ${canSend ? 'active' : ''}`} aria-label={props.generating ? 'Send now' : 'Send'} title={props.generating ? 'Send now: the AI reads it at its next step, without stopping' : 'Send'}
                 disabled={!canSend} onClick={() => void submit()}
               >
                 <ArrowUp size={18} />

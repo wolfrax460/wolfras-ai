@@ -1,3 +1,4 @@
+import type { BrowserInput } from './agent/browser.js';
 import { freemem, totalmem } from 'node:os';
 import { existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -451,14 +452,26 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         return inChat(folder, () => ({ file: agent.transcript(id, title, markdown) }));
       },
     );
-    /** Opens the AI's own browser window, for the owner to sign in there. */
-    app.post('/api/agent/browser', { onRequest: adminOnly }, async (_req, reply) => {
+    /** The Browser panel: the AI's own browser, which the owner can also drive. */
+    app.get('/api/browser', { onRequest: adminOnly }, async () => agent.browserView());
+    app.post<{ Body: Record<string, unknown> }>('/api/browser', { onRequest: adminOnly }, async (req, reply) => {
+      const { type, url, x, y, dy, key, text, choice } = req.body ?? {};
+      const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+      const word = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 4000;
+      const valid =
+        type === 'back' || type === 'forward' || type === 'reload' || type === 'close' ||
+        (type === 'go' && word(url)) || (type === 'click' && number(x) && number(y)) ||
+        (type === 'scroll' && number(dy)) || (type === 'key' && word(key)) || (type === 'text' && word(text));
       try {
-        await agent.openBrowser('https://duckduckgo.com/');
+        if (type === 'use' && (choice === 'auto' || choice === 'edge' || choice === 'chrome')) await agent.chooseBrowser(choice);
+        else if (valid) await agent.browserInput(req.body as unknown as BrowserInput);
+        else throw new BadRequest('Unknown browser action');
       } catch (error) {
-        return fail(reply, 500, (error as Error).message);
+        if (error instanceof BadRequest) throw error;
+        // Playwright adds its own call log after the first line.
+        return fail(reply, 500, (error as Error).message.split('\n')[0]!.replace(/^\w+\.\w+: /, ''));
       }
-      return { opened: true };
+      return agent.browserView();
     });
     /** Claude on claude.ai reaching this computer, through the owner's own connector server. */
     /** The computer's memory, for the status bar. */

@@ -351,11 +351,13 @@ export function App({ initial }: { initial: Settings }) {
       onThinking={(thinking) => update({ thinking })}
       onSend={(text, files) => {
         follow.current = true;
-        if (status === 'ok' && !chat.generating) return chat.send(text, files);
+        if (chat.generating && chat.steer(text, files)) return Promise.resolve(true);
+        if (status === 'ok') return chat.send(text, files);
         setQueue((q) => [...q, { id: uid(), text, files, target: chat.current?.id ?? null }]);
         return Promise.resolve(true);
       }}
       onStop={chat.stop}
+      onQueue={(text, files) => setQueue((q) => [...q, { id: uid(), text, files, target: chat.current?.id ?? null }])}
     />
   );
 
@@ -497,6 +499,7 @@ export function App({ initial }: { initial: Settings }) {
                 {!atBottom && <button className="round jump" aria-label="Scroll to bottom" onClick={toBottom}><ArrowDown size={16} /></button>}
                 {banners}
                 <ApprovalCard />
+                {chat.steering > 0 && <p className="help" role="status">Your message goes to the AI at its next step.</p>}
                 {composer}
               </div>
             </>

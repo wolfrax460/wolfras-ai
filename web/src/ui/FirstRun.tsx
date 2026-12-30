@@ -11,6 +11,7 @@ export function FirstRun({ apiKey, onDone }: { apiKey: string; onDone: (folder: 
   return (
     <div className="backdrop">
       <div className="first-run" role="dialog" aria-label="Choose a workspace">
+        <img className="wordmark" src="/wolfras-ai-logo.png" alt="Wolfras AI" width={140} />
         <h2>Where should Wolfras AI work on this computer?</h2>
         <p className="help">Files it creates, and a copy of each chat, are kept there. A folder on an SSD is fastest. You can change it for any chat.</p>
         {window.wolfrasDesktop ? (

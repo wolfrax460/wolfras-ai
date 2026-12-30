@@ -257,3 +257,12 @@ The tests use a stand-in for llama-server (`server/test/fake-llama.ts`), not a r
 - MCP supports Streamable HTTP servers only (no SSE transport, no OAuth).
 - PDFs are limited to the first 20 pages; recordings to 5 minutes.
 - Only the admin sees real model names (in the picker and manager). Everyone else sees Wolfras AI.
+
+## While the AI is working
+
+- **Send now** (Enter): the message joins the reply being written. The AI reads it at its next step, after the current text or tool finishes, without stopping.
+- **Queue** (Alt+Enter): the message is sent after the reply is finished.
+
+## Browser panel
+
+The Browser tab shows the AI's own browser with an address bar. Pick Edge or Chrome; each keeps its own sign-ins. Sign in there once and it stays signed in. It does not import cookies from your everyday browser, and pages on this computer or your local network are blocked. Sign-ins made on the flash disk may be asked for again on another computer, because Windows locks saved cookies to the account that made them.

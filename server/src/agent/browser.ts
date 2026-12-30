@@ -1,4 +1,5 @@
 /** A separate browser the agent drives: its own empty profile, never the user's logins. */
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { startProxy } from './proxy.js';
@@ -11,11 +12,48 @@ export interface BrowserOptions {
   executable: string;
 }
 
+export type BrowserChoice = 'auto' | 'edge' | 'chrome';
+/** What the owner does in the Browser panel. */
+export type BrowserInput =
+  | { type: 'go'; url: string }
+  | { type: 'back' | 'forward' | 'reload' | 'close' }
+  | { type: 'click'; x: number; y: number }
+  | { type: 'scroll'; dy: number }
+  | { type: 'key'; key: string }
+  | { type: 'text'; text: string };
+
+/** Typed in the address bar: an address, or else words to search for. */
+export function address(typed: string): string {
+  const value = typed.trim();
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?$/.test(value)) return `https://${value}`;
+  return `https://duckduckgo.com/?q=${encodeURIComponent(value)}`;
+}
+
 export class AgentBrowser {
+  /** The browser that is running, when one is. */
+  private running: 'edge' | 'chrome' | null = null;
   private context: Promise<BrowserContext> | null = null;
   private closeProxy = () => {};
 
   constructor(private readonly options: BrowserOptions) {}
+
+  choice(): BrowserChoice {
+    try {
+      const saved = (JSON.parse(readFileSync(join(this.options.dataDir, 'browser.json'), 'utf8')) as { choice?: unknown }).choice;
+      return saved === 'edge' || saved === 'chrome' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  }
+
+  /** Each browser keeps its own sign-ins, so switching never mixes two profiles. */
+  async choose(choice: BrowserChoice): Promise<void> {
+    if (choice === this.choice()) return;
+    await this.close();
+    mkdirSync(this.options.dataDir, { recursive: true });
+    writeFileSync(join(this.options.dataDir, 'browser.json'), JSON.stringify({ choice }));
+  }
 
   private async launch(): Promise<BrowserContext> {
     const proxy = await startProxy();
@@ -26,21 +64,25 @@ export class AgentBrowser {
       acceptDownloads: false,
       args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic'],
     };
-    const profile = join(this.options.dataDir, 'agent-browser');
+    const wanted = this.choice();
     const attempts = this.options.executable
-      ? [{ executablePath: this.options.executable }]
-      : [{ channel: 'msedge' }, { channel: 'chrome' }];
-    for (const attempt of attempts) {
+      ? [{ name: 'chrome' as const, how: { executablePath: this.options.executable } }]
+      : ([{ name: 'edge', how: { channel: 'msedge' } }, { name: 'chrome', how: { channel: 'chrome' } }] as const).filter((a) => wanted === 'auto' || a.name === wanted);
+    for (const { name, how } of attempts) {
+      // Edge keeps the folder earlier versions used.
+      const profile = join(this.options.dataDir, name === 'edge' ? 'agent-browser' : 'agent-browser-chrome');
       try {
-        const context = await chromium.launchPersistentContext(profile, { ...common, ...attempt });
-        context.on('close', () => (this.context = null));
+        const context = await chromium.launchPersistentContext(profile, { ...common, ...how });
+        context.on('close', () => ((this.context = null), (this.running = null)));
+        this.running = name;
         return context;
       } catch {
         // Try the next browser.
       }
     }
     this.closeProxy();
-    throw new ToolError('No browser found. Install Edge or Chrome, or set BROWSER_PATH in .env.');
+    const which = wanted === 'auto' ? 'Edge or Chrome' : wanted === 'edge' ? 'Edge' : 'Chrome';
+    throw new ToolError(`Could not start ${which}. Install it, choose another browser, or set BROWSER_PATH in .env.`);
   }
 
   private async page(): Promise<Page> {
@@ -98,9 +140,35 @@ export class AgentBrowser {
     return this.read();
   }
 
+  /** A picture of the page for the panel. Never starts the browser by itself. */
+  async view() {
+    const choice = this.choice();
+    const context = await this.context?.catch(() => null);
+    const page = context?.pages().at(-1);
+    if (!page) return { open: false as const, choice };
+    const image = await page.screenshot({ type: 'jpeg', quality: 60, timeout: 5000 }).catch(() => null);
+    const size = page.viewportSize() ?? { width: 1280, height: 720 };
+    return { open: true as const, choice, running: this.running, url: page.url(), title: await page.title().catch(() => ''), ...size, image: image?.toString('base64') ?? null };
+  }
+
+  async input(action: BrowserInput): Promise<void> {
+    if (action.type === 'close') return this.close();
+    const page = await this.page();
+    const wait = { waitUntil: 'domcontentloaded' as const, timeout: 30_000 };
+    if (action.type === 'go') await page.goto(address(action.url), wait);
+    else if (action.type === 'back') await page.goBack(wait);
+    else if (action.type === 'forward') await page.goForward(wait);
+    else if (action.type === 'reload') await page.reload(wait);
+    else if (action.type === 'click') await page.mouse.click(action.x, action.y);
+    else if (action.type === 'scroll') await page.mouse.wheel(0, action.dy);
+    else if (action.type === 'key') await page.keyboard.press(action.key);
+    else if (action.type === 'text') await page.keyboard.insertText(action.text);
+  }
+
   async close(): Promise<void> {
     const context = await this.context?.catch(() => null);
     this.context = null;
+    this.running = null;
     await context?.close();
     this.closeProxy();
   }

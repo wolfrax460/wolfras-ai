@@ -1,7 +1,8 @@
 /** What the AI is doing: changed files, commands, pages and every tool call. */
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useState } from 'react';
-import { openAgentBrowser, type ConnectorView, type FileChange } from '../lib/api';
+import { type ConnectorView, type FileChange } from '../lib/api';
+import { BrowserView } from './BrowserView';
 import { ClaudeView } from './ClaudeView';
 import { diff } from '../lib/diff';
 import { FilesView } from './FilesView';
@@ -60,7 +61,6 @@ export function LiveView(props: {
 }) {
   const [picked, setPicked] = useState('');
   const [wide, setWide] = useState(false);
-  const [problem, setProblem] = useState('');
   const change = props.changes.find((c) => c.path === picked) ?? props.changes.at(-1);
   return (
     <section className={`live ${wide ? 'wide' : ''}`} aria-label="Live view">
@@ -115,13 +115,7 @@ export function LiveView(props: {
         )}
         {props.tab === 'Browser' && (
           <>
-            {props.admin && (
-              <>
-                <button className="button small" onClick={() => void openAgentBrowser(props.apiKey).then(() => setProblem(''), (e: Error) => setProblem(e.message))}>Open the AI's browser to sign in</button>
-                <p className="help">This browser has its own profile, separate from yours. The AI can use only the accounts you sign into there, and the sign-ins are saved with the app.</p>
-                {problem && <pre className="run-error">{problem}</pre>}
-              </>
-            )}
+            {props.admin && <BrowserView apiKey={props.apiKey} />}
             <Runs steps={props.steps.filter((s) => WEB.has(s.name))} empty="Pages the AI reads show up here." />
           </>
         )}

@@ -330,17 +330,37 @@ await step('queue, live view, command search, undo and advanced panel', async ()
   // A second message to a chat that is still answering waits its turn.
   await page.locator('.running-card', { hasText: longId }).click();
   await box().fill('queued hello');
-  await box().press('Enter');
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
   await page.locator('.queued', { hasText: 'queued hello' }).waitFor();
+  // Sent now instead: it joins the reply being written, which is not stopped.
+  await box().fill('steer this way');
+  await page.getByRole('button', { name: 'Send now' }).click();
+  await page.getByText('Your message goes to the AI at its next step.').waitFor();
+  assert.equal(await page.locator('.queued', { hasText: 'steer this way' }).count(), 0);
   await page.screenshot({ path: join(shots, 'queue.png') });
   await page.locator('.queued').waitFor({ state: 'detached', timeout: 60_000 });
   await page.locator('.running-card').first().waitFor({ state: 'detached', timeout: 60_000 });
   await page.locator('.user .bubble', { hasText: 'queued hello' }).waitFor();
+  await page.locator('.user .bubble', { hasText: 'steer this way' }).waitFor();
+  assert.ok(fake.requests.some((r) => JSON.stringify(r).includes('steer this way')), 'the model was given the steering message');
   seen = chatCount();
 
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('save a note');
   await done();
+  // The browser panel: open, pick a browser, drive it, close it.
+  await page.getByRole('tab', { name: 'Browser' }).click();
+  const bar = page.getByRole('textbox', { name: 'Search or enter a URL' });
+  await page.getByRole('button', { name: 'Open a page' }).or(page.locator('.browser-page')).first().waitFor();
+  await bar.fill('https://example.invalid/');
+  await bar.press('Enter');
+  await page.locator('.browser-page').waitFor({ timeout: 45_000 });
+  await page.locator('.browser-page').click();
+  await page.screenshot({ path: join(shots, 'browser.png') });
+  await page.getByRole('combobox', { name: 'Browser' }).selectOption('chrome');
+  await page.getByRole('button', { name: 'Open a page' }).waitFor();
+  await page.getByRole('combobox', { name: 'Browser' }).selectOption('auto');
+
   await page.getByRole('tab', { name: 'Code' }).click();
   await page.locator('.diff .added', { hasText: 'remember the wolf' }).waitFor();
   await page.screenshot({ path: join(shots, 'changes.png') });

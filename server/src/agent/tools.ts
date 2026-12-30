@@ -1,5 +1,5 @@
 /** The agent's tools: what the model is told, what needs the user's approval, and what runs. */
-import { AgentBrowser } from './browser.js';
+import { AgentBrowser, type BrowserChoice, type BrowserInput } from './browser.js';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { sep } from 'node:path';
 import { runCode } from './code.js';
@@ -182,7 +182,9 @@ export function createAgent(config: Config) {
       plain.write(name, content);
       return true;
     },
-    openBrowser: (url: string) => browser.open(url),
+    browserView: () => browser.view(),
+    browserInput: (action: BrowserInput) => browser.input(action),
+    chooseBrowser: (choice: BrowserChoice) => browser.choose(choice),
     shells: () => shell.targets(),
     terminal: (target: unknown, command: string, from: string, root: boolean, onData: (text: string) => void, signal: AbortSignal) =>
       shell.terminal(shell.choose(target), command, from, root, onData, signal),

@@ -32,6 +32,9 @@ export function useChat(
   const prefill = useRef<AbortController | null>(null);
   const creating = useRef(false);
   const currentId = useRef<string | null>(null);
+  /** Messages for a reply that is still being written; it takes them at its next step. */
+  const steering = useRef(new Map<string, { text: string; attachments: Attachment[] }[]>());
+  const [steers, setSteers] = useState<Record<string, number>>({});
 
   const refresh = useCallback(async () => setConversations(await db.listConversations()), []);
   useEffect(() => void refresh(), [refresh]);
@@ -80,6 +83,15 @@ export function useChat(
       const keep = (m: Message) => {
         produced.push(m);
         parent = m;
+      };
+
+      const takeSteering = () => {
+        const waiting = steering.current.get(conversation.id) ?? [];
+        steering.current.delete(conversation.id);
+        setSteers(({ [conversation.id]: _taken, ...rest }) => rest);
+        for (const { text, attachments } of waiting)
+          keep({ ...blank('user'), content: text, attachments: attachments.length ? attachments : undefined });
+        return waiting.length > 0;
       };
 
       try {
@@ -156,7 +168,10 @@ export function useChat(
           }
           publish();
           if (draft.finish === 'length') reply.note = 'Stopped at the token limit.';
-          if (!reply.toolCalls?.length) break;
+          if (!reply.toolCalls?.length) {
+            if (takeSteering()) continue;
+            break;
+          }
 
           for (const call of reply.toolCalls) {
             signal.throwIfAborted();
@@ -173,6 +188,8 @@ export function useChat(
             keep(result);
             publish();
           }
+          // After every tool result, before the model is asked again.
+          if (takeSteering()) publish();
         }
       } catch (e) {
         const last = produced.at(-1);
@@ -186,6 +203,8 @@ export function useChat(
         }
       }
 
+      // Stopped or failed first: keep what was typed, and say it was not answered.
+      if (takeSteering()) keep({ ...blank('assistant'), note: 'Stopped before this message was answered.' });
       const fresh = (await db.getConversation(conversation.id)) ?? null;
       // The chat may have been deleted while the reply was being written.
       if (fresh) {
@@ -274,6 +293,16 @@ export function useChat(
     [agent, base, current, generate, messages, newFolder, save, start],
   );
 
+  /** Sends into the reply being written, without stopping it. False when nothing is being written. */
+  const steer = useCallback((text: string, attachments: Attachment[]) => {
+    const id = currentId.current;
+    if (!id || !aborts.current.has(id)) return false;
+    const list = [...(steering.current.get(id) ?? []), { text, attachments }];
+    steering.current.set(id, list);
+    setSteers((all) => ({ ...all, [id]: list.length }));
+    return true;
+  }, []);
+
   /** Answers the same user message again, as a new branch. */
   const regenerate = useCallback(
     async (messageId: string) => {
@@ -354,7 +383,8 @@ export function useChat(
     generatingHere: !!live,
     running: Object.entries(lives).map(([id, l]) => ({ id, messages: l.messages })),
     isRunning: (id: string) => aborts.current.has(id),
-    open, reload, send, regenerate, edit, showBranch, rename, remove, setFolder, setModel,
+    steering: current ? (steers[current.id] ?? 0) : 0,
+    open, reload, send, steer, regenerate, edit, showBranch, rename, remove, setFolder, setModel,
     stop: () => current && aborts.current.get(current.id)?.abort(),
     stopAll: () => aborts.current.forEach((c) => c.abort()),
     dismissError: () => setError(''),

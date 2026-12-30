@@ -3,6 +3,7 @@ import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { address } from '../src/agent/browser.js';
 import { runCode } from '../src/agent/code.js';
 import { startProxy } from '../src/agent/proxy.js';
 import { parseDuckDuckGo, request as fetchText } from '../src/agent/web.js';
@@ -192,5 +193,15 @@ describe('fetching a model list', () => {
     const target = { baseUrl: 'https://a.example', apiKey: 'k' };
     await expect(store.available(target, answers(401, {}))).rejects.toThrow(/refused the API key/);
     await expect(store.available(target, answers(404, {}))).rejects.toThrow(/end in \/v1/);
+  });
+});
+
+describe('the address bar', () => {
+  it('opens addresses and searches for anything else', () => {
+    expect(address('https://example.com/a')).toBe('https://example.com/a');
+    expect(address('example.com/docs?x=1')).toBe('https://example.com/docs?x=1');
+    expect(address('how to use git')).toBe('https://duckduckgo.com/?q=how%20to%20use%20git');
+    expect(address('file:///etc/passwd')).toContain('duckduckgo.com');
+    expect(address('javascript:alert(1)')).toContain('duckduckgo.com');
   });
 });
