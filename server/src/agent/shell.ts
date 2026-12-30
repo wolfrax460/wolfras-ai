@@ -5,13 +5,14 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { causeOf, report } from './report.js';
 import { ToolError, type Workspace } from './workspace.js';
 
-export type Target = 'linux' | 'windows' | 'ubuntu' | 'kali';
-const TARGETS: readonly string[] = ['linux', 'windows', 'ubuntu', 'kali'];
+export type Target = 'linux' | 'windows' | 'cmd' | 'ubuntu' | 'kali';
+const TARGETS: readonly string[] = ['linux', 'windows', 'cmd', 'ubuntu', 'kali'];
 
 /** Older WSL answers in UTF-16, which arrives as letters with zero bytes between them. */
 export const distroNames = (output: string) => output.replace(/[\0\uFEFF\uFFFD]/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -52,7 +53,22 @@ export function createShell(options: ShellOptions, files: Workspace) {
 
   // Asked again at most every 30 seconds, so a distro installed meanwhile shows up without a restart.
   let found: { at: number; names: string[] } | null = null;
+  /** A copy of the owner's distribution carried next to the app (copy-wsl-to-flash.bat). */
+  const carried = (target: 'ubuntu' | 'kali') => {
+    const vhdx = join(options.root, 'sandbox', `${target}.vhdx`);
+    if (platform !== 'win32' || !existsSync(vhdx)) return null;
+    let user = '';
+    try {
+      user = String(JSON.parse(readFileSync(join(options.root, 'sandbox', 'wsl.json'), 'utf8'))[target]?.user ?? '');
+    } catch {
+      // No record: the distribution's own default user is used.
+    }
+    return { vhdx, user, name: `wolfras-${target}-${letter}` };
+  };
+
   const distroFor = (target: 'ubuntu' | 'kali') => {
+    const own = carried(target);
+    if (own) return own.name;
     if (!found || Date.now() - found.at > 30_000) found = { at: Date.now(), names: (options.distros ?? listDistros)() };
     return found.names.find((n) => (target === 'ubuntu' ? /^ubuntu/i : /^kali/i).test(n));
   };
@@ -61,7 +77,7 @@ export function createShell(options: ShellOptions, files: Workspace) {
     const out: Target[] = [];
     if (platform === 'win32') {
       if (!inSandbox && existsSync(disk)) out.push('linux');
-      if (inSandbox || options.allowHostShell) out.push('windows');
+      if (inSandbox || options.allowHostShell) out.push('windows', 'cmd');
       if (!inSandbox && options.allowHostShell) for (const t of ['ubuntu', 'kali'] as const) if (distroFor(t)) out.push(t);
     } else if (options.allowHostShell) out.push('linux');
     return out;
@@ -69,6 +85,14 @@ export function createShell(options: ShellOptions, files: Workspace) {
 
   /** True when a command cannot reach the owner's files outside the workspace. */
   const sandboxed = (target: Target) => (platform === 'win32' ? target === 'linux' || inSandbox : false);
+
+  /** Registers a disk with WSL the first time it is used on this computer. */
+  async function register(name: string, vhdx: string, what: string): Promise<void> {
+    const list = await run('wsl.exe', ['--list', '--quiet']);
+    if (list.text.split(/\r?\n/).some((l) => l.trim() === name)) return;
+    const added = await run('wsl.exe', ['--import-in-place', name, vhdx]);
+    if (added.code !== 0) throw new ToolError(report(`opening ${what} (wsl --import-in-place)`, added.text, 'The command did not run.'));
+  }
 
   const run = (file: string, args: string[]) =>
     new Promise<{ code: number | null; text: string }>((done) => {
@@ -88,11 +112,7 @@ export function createShell(options: ShellOptions, files: Workspace) {
   async function prepareLinux(folder: string): Promise<string> {
     const at = `/workspaces/${createHash('sha256').update(folder).digest('hex').slice(0, 12)}`;
     if (platform !== 'win32') return at;
-    const list = await run('wsl.exe', ['--list', '--quiet']);
-    if (!list.text.split(/\r?\n/).some((l) => l.trim() === distro)) {
-      const added = await run('wsl.exe', ['--import-in-place', distro, disk]);
-      if (added.code !== 0) throw new ToolError(report('opening the Linux sandbox (wsl --import-in-place)', added.text, 'The command did not run.'));
-    }
+    await register(distro, disk, 'the Linux sandbox');
     const mount = () =>
       run('wsl.exe', [
         '-d', distro, '-u', 'root', '--exec', 'sh', '-c',
@@ -132,11 +152,21 @@ export function createShell(options: ShellOptions, files: Workspace) {
       const shell = platform === 'win32' ? 'powershell.exe' : 'pwsh';
       return spawn(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { cwd, env, windowsHide: true });
     }
+    if (target === 'cmd') {
+      // A batch file, so several lines work and nothing passes through a second shell's quoting.
+      const batch = join(tmpdir(), `wolfras-${process.pid}-${Date.now()}-${next++}.cmd`);
+      writeFileSync(batch, `@echo off\r\nchcp 65001 >nul\r\n${command.replace(/\r?\n/g, '\r\n')}\r\n`);
+      const child = spawn('cmd.exe', ['/d', '/c', batch], { cwd, env, windowsHide: true });
+      child.once('close', () => rmSync(batch, { force: true }));
+      return child;
+    }
     if (target === 'ubuntu' || target === 'kali') {
+      const own = carried(target);
+      if (own) await register(own.name, own.vhdx, `your ${target} on this disk`);
       const name = distroFor(target)!;
       const at = wslPath(cwd);
       await mountDrive(name, at.drive);
-      const user = root ? ['-u', 'root'] : [];
+      const user = root ? ['-u', 'root'] : own?.user ? ['-u', own.user] : [];
       const child = spawn('wsl.exe', ['-d', name, ...user, '--cd', at.path, '--exec', 'timeout', '-k', '5', String(seconds), 'bash', '-s'], { env, windowsHide: true });
       child.stdin?.end(script);
       return child;
@@ -246,11 +276,14 @@ export function createShell(options: ShellOptions, files: Workspace) {
       onData: (text: string) => void,
       signal: AbortSignal,
     ): Promise<{ code: number | null; cwd: string }> {
+      const linux = target !== 'windows' && target !== 'cmd';
       const script =
-        target === 'windows'
+        target === 'cmd'
+          ? `${from ? `cd /d "${from.replace(/["%\r\n]/g, '')}"\n` : ''}${command}\necho \x1e%CD%`
+          : target === 'windows'
           ? `${from ? `Set-Location -LiteralPath '${from.replace(/'/g, "''")}'\n` : ''}${command}\nWrite-Output "\`n$([char]30)$((Get-Location).Path)"`
           : `${from ? `cd -- '${from.replace(/'/g, `'\\''`)}'\n` : ''}${command}\n__code=$?\nprintf '\\n\\036%s' "$PWD"\nexit $__code`;
-      const child = await launch(target, script, 600, target !== 'windows' && (root || needsRoot(command)));
+      const child = await launch(target, script, 600, linux && (root || needsRoot(command)));
       running.add(child);
       let after: string | null = null;
       const take = (d: Buffer) => {
@@ -278,7 +311,7 @@ export function createShell(options: ShellOptions, files: Workspace) {
       return { code, cwd: ((after as string | null) ?? '').trim() || from };
     },
     async run(target: Target, command: string, background: boolean, asRoot = false): Promise<string> {
-      const root = target !== 'windows' && (asRoot || needsRoot(command));
+      const root = target !== 'windows' && target !== 'cmd' && (asRoot || needsRoot(command));
       if (background) {
         if ([...jobs.values()].filter((j) => j.status === 'running').length >= 4) throw new ToolError('Too many background commands. Stop one first.');
         const id = String(next++);

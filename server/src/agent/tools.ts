@@ -108,7 +108,7 @@ export function createAgent(config: Config) {
       run: (a) => files.edit(str(a, 'path'), str(a, 'old_text'), str(a, 'new_text')),
     },
     run_command: {
-      description: 'Run a shell command in the workspace. target "linux" is bash in a Linux sandbox; "windows" is PowerShell; "ubuntu" and "kali" are bash in the computer\'s own WSL Linux (not sandboxed). Set background for servers or long jobs.',
+      description: 'Run a shell command in the workspace. target "linux" is bash in a Linux sandbox; "windows" is PowerShell; "cmd" is Command Prompt; "ubuntu" and "kali" are bash in the computer\'s own WSL Linux (not sandboxed). Set background for servers or long jobs.',
       properties: { command: text, target: { type: 'string', description: 'One of the shells listed as available' }, background: { type: 'boolean' }, root: { type: 'boolean', description: 'Run as root, for installing packages in Linux. Starting with sudo does the same.' } },
       required: ['command'], confirm: always,
       run: (a) => shell.run(shell.choose(a.target), str(a, 'command'), a.background === true, a.root === true),

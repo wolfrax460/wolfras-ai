@@ -200,7 +200,7 @@ async function main() {
   else console.log('No llama.cpp folder found: only external APIs will work.');
   copyTree(from('scripts'), join(dest, 'scripts'));
   if (existsSync(from('runtime'))) copyTree(from('runtime'), join(dest, 'runtime'));
-  for (const file of ['start-wolfras.bat', 'start-in-windows-sandbox.bat', 'setup-linux-sandbox.bat', 'setup-wsl.bat', 'wolfras.bat', 'README.md', 'LICENSE', '.env.example']) {
+  for (const file of ['start-wolfras.bat', 'start-in-windows-sandbox.bat', 'setup-linux-sandbox.bat', 'setup-wsl.bat', 'copy-wsl-to-flash.bat', 'wolfras.bat', 'README.md', 'LICENSE', '.env.example']) {
     copyFileSync(from(file), join(dest, file));
   }
 

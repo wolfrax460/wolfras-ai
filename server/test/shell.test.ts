@@ -22,7 +22,7 @@ describe('which shells are offered', () => {
   });
   it('PowerShell inside Windows Sandbox, counted as sandboxed', () => {
     const shell = make({ platform: 'win32', user: 'WDAGUtilityAccount' });
-    expect(shell.targets()).toEqual(['windows']);
+    expect(shell.targets()).toEqual(['windows', 'cmd']);
     expect(shell.sandboxed('windows')).toBe(true);
   });
   it('host PowerShell only when allowed, and never counted as sandboxed', () => {
@@ -43,6 +43,15 @@ describe('Ubuntu and Kali in WSL', () => {
   });
   it('not offered when not installed', () => {
     expect(make({ platform: 'win32', user: 'me', allowHostShell: true, distros: () => [] }).targets()).not.toContain('ubuntu');
+  });
+  it('offers the copies carried next to the app, even with no distro installed', () => {
+    const root = mkdtempSync(join(tmpdir(), 'wai-disk-'));
+    mkdirSync(join(root, 'sandbox'));
+    writeFileSync(join(root, 'sandbox', 'kali.vhdx'), '');
+    const shell = createShell({ root, allowHostShell: true, timeoutSeconds: 5, platform: 'win32', user: 'me', distros: () => [] }, files);
+    expect(shell.targets()).toContain('kali');
+    expect(shell.targets()).not.toContain('ubuntu');
+    expect(shell.sandboxed('kali')).toBe(false);
   });
   it('reads both forms of the distro list', () => {
     expect(distroNames('\uFFFD\uFFFDU\0b\0u\0n\0t\0u\0\r\0\n\0')).toEqual(['Ubuntu']);

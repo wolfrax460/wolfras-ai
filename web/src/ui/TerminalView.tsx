@@ -85,7 +85,7 @@ export function TerminalView({ apiKey, folder }: { apiKey: string; folder: strin
         <select aria-label="Shell" value={shell} onChange={(e) => setTarget(e.target.value)}>
           {shells.map((s) => <option key={s} value={s}>{NAMES[s] ?? s}</option>)}
         </select>
-        {shell !== 'windows' && <label><input type="checkbox" checked={root} onChange={(e) => setRoot(e.target.checked)} /> root</label>}
+        {shell !== 'windows' && shell !== 'cmd' && <label><input type="checkbox" checked={root} onChange={(e) => setRoot(e.target.checked)} /> root</label>}
         <span className="grow" />
         {running && <button className="button small" onClick={() => running?.abort()}>Stop</button>}
       </div>
