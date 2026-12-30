@@ -71,7 +71,7 @@ export function LiveView(props: {
         <button aria-label="Hide live view" title="Hide" onClick={props.onClose}><X size={16} /></button>
       </div>
       <div className="live-body">
-        {props.tab === 'Claude' && props.admin && <ClaudeView view={props.claude} onSettings={props.onClaudeSettings} />}
+        {props.tab === 'Claude' && props.admin && <ClaudeView apiKey={props.apiKey} view={props.claude} onSettings={props.onClaudeSettings} />}
         {props.tab === 'Code' &&
           (props.file ? (
             <>

@@ -33,11 +33,23 @@ export interface Activity {
   change?: { before: string; after: string };
 }
 
+export interface Message {
+  /** Shares one count with Activity, so the two sort into one timeline. */
+  id: number;
+  time: number;
+  from: 'you' | 'claude';
+  text: string;
+  /** Claude has received it. */
+  read: boolean;
+}
+
 export type Approve = (title: string, detail: string) => Promise<boolean>;
 
 const EMPTY: ConnectorSettings = { enabled: false, url: '', token: '', folders: [], writes: 'ask', commands: 'ask' };
 const APPROVAL_SECONDS = 60;
 const SHOWN = 4000;
+/** Below the time a tool call may take. */
+const WAIT_SECONDS = 45;
 
 /** Asks through the desktop app, which shows a box on the computer. */
 function desktopApprove(): Approve | null {
@@ -66,7 +78,7 @@ const inside = (parent: string, child: string) => {
   return rel === '' || !(rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel));
 };
 
-export function createConnector(config: Config, approve: Approve | null = desktopApprove()) {
+export function createConnector(config: Config, approve: Approve | null = desktopApprove(), waitSeconds = WAIT_SECONDS) {
   const file = join(config.dataDir, 'connector.json');
   let settings: ConnectorSettings = { ...EMPTY };
   try {
@@ -75,6 +87,45 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     // Not set up yet.
   }
   const activity: Activity[] = [];
+  // Held in memory only: messages are never written to disk.
+  const messages: Message[] = [];
+  let wake: (() => void) | null = null;
+  let waitedAt = 0;
+
+  /** Hands over what the owner typed since last time. */
+  function unread(): string {
+    const fresh = messages.filter((m) => m.from === 'you' && !m.read);
+    for (const m of fresh) m.read = true;
+    return fresh.map((m) => m.text).join('\n\n');
+  }
+
+  async function chat(name: string, args: Record<string, unknown>): Promise<string> {
+    if (name === 'reply_to_user') {
+      const text = str(args, 'text').slice(0, 20_000);
+      keep(messages, { id: ++count, time: Date.now(), from: 'claude', text, read: true });
+      return 'Shown to the user. Call wait_for_message if you are listening for more.';
+    }
+    wake?.(); // only one wait at a time
+    if (!messages.some((m) => m.from === 'you' && !m.read)) {
+      await new Promise<void>((done) => {
+        const finish = () => {
+          clearTimeout(timer);
+          if (wake === finish) wake = null;
+          done();
+        };
+        const timer = setTimeout(finish, waitSeconds * 1000);
+        wake = finish;
+      });
+    }
+    waitedAt = Date.now();
+    const text = unread();
+    return text ? `The user typed this in Wolfras AI:\n${text}` : 'No message yet.';
+  }
+
+  const keep = <T>(list: T[], item: T) => {
+    list.push(item);
+    if (list.length > 50) list.shift();
+  };
   let count = 0;
   let status = 'Off';
   let loop: AbortController | null = null;
@@ -185,7 +236,14 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     }
   }
 
-  async function execute(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string }> {
+  async function execute(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string; messages?: string }> {
+    if (name === 'wait_for_message' || name === 'reply_to_user') {
+      try {
+        return { ok: true, text: await chat(name, args) };
+      } catch (error) {
+        return { ok: false, text: (error as Error).message };
+      }
+    }
     const entry: Activity = {
       id: ++count,
       time: Date.now(),
@@ -195,19 +253,18 @@ export function createConnector(config: Config, approve: Approve | null = deskto
       state: 'working',
       result: '',
     };
-    activity.push(entry);
-    if (activity.length > 50) activity.shift();
+    keep(activity, entry);
     try {
       const text = await perform(name, args, entry);
       entry.state = 'done';
       entry.result = text.slice(0, SHOWN);
-      return { ok: true, text };
+      return { ok: true, text, messages: unread() };
     } catch (error) {
       const text = (error as Error).message;
       entry.state = 'failed';
       entry.result = text.slice(0, SHOWN);
       delete entry.change;
-      return { ok: false, text };
+      return { ok: false, text, messages: unread() };
     }
   }
 
@@ -272,7 +329,16 @@ export function createConnector(config: Config, approve: Approve | null = deskto
       status,
       canAsk: !!approve,
       activity,
+      messages,
+      /** Claude is waiting for a message, or was a moment ago. */
+      listening: wake !== null || Date.now() - waitedAt < 90_000,
     }),
+    /** The owner's message, for Claude to pick up. */
+    send(text: string): void {
+      if (!settings.enabled) throw new ToolError('Switch the connector on in Settings > Claude first.');
+      keep(messages, { id: ++count, time: Date.now(), from: 'you', text: text.slice(0, 20_000), read: false });
+      wake?.();
+    },
     /** An empty token keeps the saved one. */
     save(next: Partial<ConnectorSettings>): void {
       const permission = (value: unknown, old: Permission): Permission => (value === 'off' || value === 'ask' || value === 'allow' ? value : old);

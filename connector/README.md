@@ -35,6 +35,17 @@ Claude opens a page from your server: type your PASSWORD. The Free plan allows o
 
 Then ask, for example: "Use Wolfras to list my folders, then fix the bug in my project."
 
+## Messaging Claude from the app
+
+The **Claude** tab has a message box. Claude cannot be started from there: first send this once in claude.ai:
+
+> Use the Wolfras tools and listen to me there: call wait_for_message, do what my message asks in my shared folders, answer with reply_to_user, then wait again.
+
+Then type in the app. Claude answers in the tab. It stops listening after about 6 quiet minutes, or when claude.ai
+reaches its limit for one reply or your plan's usage limit; send "keep listening" in claude.ai to resume.
+When claude.ai asks, allow the Wolfras tools always, or it will stop to ask you there each time.
+Messages are kept in memory only and are gone when the app closes.
+
 ## Safety
 
 - Folders limit the file tools only. **A command can reach anything your user can**, so leave commands on "Ask me" or "Off".

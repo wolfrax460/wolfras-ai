@@ -111,7 +111,11 @@ export interface ConnectorView {
     state: 'waiting for you' | 'working' | 'done' | 'failed'; result: string;
     change?: { before: string; after: string };
   }[];
+  messages: { id: number; time: number; from: 'you' | 'claude'; text: string; read: boolean }[];
+  listening: boolean;
 }
+export const messageClaude = (key: string, text: string) =>
+  json<ConnectorView>('/api/connector/message', key, { method: 'POST', json: { text } });
 export const connectorView = (key: string) => json<ConnectorView>('/api/connector', key);
 export const saveConnector = (key: string, body: Partial<ConnectorView['settings']>) =>
   json<ConnectorView>('/api/connector', key, { method: 'PUT', json: body });

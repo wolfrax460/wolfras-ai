@@ -327,7 +327,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .shared-folder { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .shared-folder code { flex: 1; overflow-wrap: anywhere; }
 .shared-folder input { flex: 1; min-width: 0; }
-.claude-view { display: flex; flex-direction: column; gap: 8px; }
+.live-body > .claude-view { flex: 1 0 260px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.claude-timeline { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.claude-timeline > * { flex: none; }
+.bubble { max-width: 90%; padding: 8px 12px; border-radius: 12px; background: var(--panel); overflow-wrap: anywhere; }
+.bubble p { margin: 0; white-space: pre-wrap; }
+.bubble .markdown p { white-space: normal; }
+.bubble.you { align-self: flex-end; background: var(--raised); }
+.bubble.claude { align-self: flex-start; }
+.claude-hint { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.claude-compose { display: flex; gap: 6px; align-items: flex-end; }
+.claude-compose textarea { flex: 1; min-width: 0; resize: none; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; }
 .claude-status { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .claude-view button.run-head { width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .claude-view .when { float: right; color: var(--muted); font-size: 11px; margin-left: 8px; }

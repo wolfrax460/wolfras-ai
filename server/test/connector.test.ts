@@ -39,7 +39,7 @@ beforeAll(async () => {
   relay = createRelay({ publicUrl: url, password, agentToken, pollSeconds: 2 });
   await new Promise<void>((done) => relay.listen(port, 'localhost', done));
   const config = { ...loadConfig(), rootDir: app, dataDir: join(app, 'data'), workspaceDir: join(app, 'data', 'workspace'), commandTimeoutSeconds: 20 };
-  connector = createConnector(config, async (title) => (asked.push(title), allow));
+  connector = createConnector(config, async (title) => (asked.push(title), allow), 3);
 });
 
 afterAll(async () => {
@@ -125,6 +125,22 @@ describe('Claude connector', () => {
     expect(existsSync(join(shared, 'no.txt'))).toBe(false);
     expect((await call('read_file', { folder: shared, path: '../app/data/connector.json' })).text).toMatch(/outside/);
     expect((await call('read_file', { folder: app, path: 'data/connector.json' })).text).toMatch(/Not a shared folder/);
+  }, 30_000);
+
+  it('carries a chat between the app and Claude', async () => {
+    allow = true;
+    const waiting = call('wait_for_message');
+    await new Promise((r) => setTimeout(r, 500));
+    expect(connector.view().listening).toBe(true);
+    connector.send('fix the title');
+    expect((await waiting).text).toContain('fix the title');
+    expect((await call('reply_to_user', { text: 'Done, I fixed it.' })).error).toBe(false);
+    expect(connector.view().messages.map((m) => [m.from, m.text])).toEqual([['you', 'fix the title'], ['claude', 'Done, I fixed it.']]);
+    expect((await call('wait_for_message')).text).toBe('No message yet.');
+    // Typed while Claude is busy: it arrives with the next result, apart from the file's text.
+    connector.send('also the footer');
+    const read = (await client.callTool({ name: 'read_file', arguments: { folder: shared, path: 'hello.txt' } })) as { content: { text: string }[] };
+    expect(read.content.map((c) => c.text)).toEqual(['hello from my computer', expect.stringContaining('also the footer')]);
   }, 30_000);
 
   it('says so when the computer is off', async () => {

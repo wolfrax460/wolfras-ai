@@ -470,6 +470,17 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       }
       return connector.view();
     });
+    app.post<{ Body: { text?: unknown } }>('/api/connector/message', { onRequest: adminOnly }, async (req) => {
+      const text = req.body?.text;
+      if (typeof text !== 'string' || !text.trim()) throw new BadRequest('"text" is required');
+      try {
+        connector.send(text.trim());
+      } catch (error) {
+        if (error instanceof ToolError) throw new BadRequest(error.message);
+        throw error;
+      }
+      return connector.view();
+    });
     app.get('/api/terminal', { onRequest: adminOnly }, async () => ({ shells: agent.shells() }));
     // Output is sent as it arrives. The last line, after a record separator, says where it ended.
     app.post<{ Body: { target?: unknown; command?: unknown; cwd?: unknown; root?: unknown; folder?: unknown } }>(

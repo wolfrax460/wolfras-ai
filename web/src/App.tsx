@@ -254,7 +254,7 @@ export function App({ initial }: { initial: Settings }) {
         (v) => {
           if (!live) return;
           setClaude(v);
-          const last = v.activity.at(-1)?.id ?? 0;
+          const last = Math.max(v.activity.at(-1)?.id ?? 0, v.messages.at(-1)?.id ?? 0);
           if (claudeSeen.current !== null && last > claudeSeen.current) {
             setLiveTab('Claude');
             setLiveOpen(true);
