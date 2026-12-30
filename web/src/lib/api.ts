@@ -35,6 +35,7 @@ export async function health(): Promise<boolean> {
   }
 }
 
+export const computerMemory = (key: string) => json<{ used: number; total: number }>('/api/memory', key);
 export const serverInfo = (key: string) => json<ServerInfo>('/api/info', key);
 export const listModels = (key: string) => json<{ router: boolean; models: ModelEntry[] }>('/api/models', key);
 export const modelAction = (key: string, action: 'load' | 'unload' | 'download', model: string) =>
@@ -81,7 +82,7 @@ export const agentCall = (key: string, name: string, args: unknown, approved: bo
     signal,
   });
 
-export const agentFolder = (key: string) => json<{ folder: string; chosen: boolean }>('/api/agent/folder', key);
+export const agentFolder = (key: string) => json<{ folder: string; chosen: boolean; path?: string }>('/api/agent/folder', key);
 export const setAgentFolder = (key: string, folder: string) =>
   json<{ folder: string }>('/api/agent/folder', key, { method: 'POST', json: { folder } });
 /** `folder` is the chat's own; left out, the computer's default is used. */

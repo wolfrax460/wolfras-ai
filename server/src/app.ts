@@ -1,3 +1,4 @@
+import { freemem, totalmem } from 'node:os';
 import { existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
@@ -400,7 +401,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       agent.stopAll();
       return { success: true };
     });
-    app.get('/api/agent/folder', { onRequest: adminOnly }, async () => ({ folder: agent.home(), chosen: agent.chosen() }));
+    app.get('/api/agent/folder', { onRequest: adminOnly }, async () => ({ folder: agent.home(), chosen: agent.chosen(), path: agent.home() || config.workspaceDir }));
     app.post<{ Body: { folder?: unknown } }>('/api/agent/folder', { onRequest: adminOnly }, async (req, reply) => {
       if (typeof req.body?.folder !== 'string') throw new BadRequest('"folder" is required');
       try {
@@ -460,6 +461,8 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       return { opened: true };
     });
     /** Claude on claude.ai reaching this computer, through the owner's own connector server. */
+    /** The computer's memory, for the status bar. */
+    app.get('/api/memory', { onRequest: adminOnly }, async () => ({ used: totalmem() - freemem(), total: totalmem() }));
     app.get('/api/connector', { onRequest: adminOnly }, async () => connector.view());
     app.put<{ Body: Partial<ConnectorSettings> }>('/api/connector', { onRequest: adminOnly }, async (req) => {
       try {

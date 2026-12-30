@@ -49,6 +49,8 @@ export function LiveView(props: {
   onClose: () => void;
   steps: ToolStep[];
   changes: FileChange[];
+  /** Shown as the location when the chat uses the app's own workspace. */
+  defaultFolder: string;
   claude: ConnectorView | null;
   onClaudeSettings: () => void;
   file: { path: string; text: string } | null;
@@ -95,7 +97,7 @@ export function LiveView(props: {
           ) : (
             <p className="help">Files the AI changes show up here.</p>
           ))}
-        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} changed={[
+        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} location={props.shownFolder || props.defaultFolder} changed={[
           ...props.changes.map((c) => c.path),
           // What Claude changed in this same folder.
           ...(props.claude?.activity ?? []).filter((a) => a.change && a.folder === props.shownFolder).map((a) => a.detail),
@@ -131,7 +133,7 @@ export function LiveView(props: {
           ))}
       </div>
       <div className="memory">
-        <div><span>Memory used</span><span>{props.used === null ? 'No reply yet' : `${(props.used / 1000).toFixed(1)}k${props.size ? ` of ${Math.round(props.size / 1024)}k` : ''}`}</span></div>
+        <div><span>Context used</span><span>{props.used === null ? 'No reply yet' : `${(props.used / 1000).toFixed(1)}k${props.size ? ` of ${Math.round(props.size / 1024)}k` : ''}`}</span></div>
         <span className="bar"><span style={{ width: `${props.used && props.size ? Math.min(100, (props.used / props.size) * 100) : 0}%` }} /></span>
       </div>
     </section>

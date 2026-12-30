@@ -145,7 +145,7 @@ function createWindow() {
     height: 820,
     minWidth: 380,
     minHeight: 500,
-    backgroundColor: '#0b1020',
+    backgroundColor: '#000000',
     autoHideMenuBar: true,
     icon: join(__dirname, 'icon.png'),
     webPreferences: { preload: join(__dirname, 'preload.js') },
@@ -162,7 +162,7 @@ function createWindow() {
     if (web(url)) void shell.openExternal(url);
   });
   window.on('closed', () => (window = null));
-  const note = '<body style="background:#0b1020;color:#e8ecf5;font:16px system-ui;display:grid;place-items:center;height:95vh">Starting Wolfras AI…';
+  const note = '<body style="background:#000000;color:#ecedf5;font:16px system-ui;display:grid;place-items:center;height:95vh">Starting Wolfras AI…';
   void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(note)}`);
 }
 

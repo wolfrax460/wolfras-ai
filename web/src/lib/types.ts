@@ -9,6 +9,8 @@ export interface McpServer {
 }
 
 export interface Settings {
+  /** Six-digit hex, like #c6613f. */
+  accent: string;
   theme: 'system' | 'light' | 'dark';
   sendOnEnter: boolean;
   showStats: boolean;

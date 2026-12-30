@@ -207,11 +207,11 @@ export function Composer(props: Props) {
                 value={settings.permissionMode}
                 onChange={(e) => props.onMode!(e.target.value as Settings['permissionMode'])}
               >
-                <option value="ask">Mode: Ask before changing files</option>
-                <option value="edits">Mode: Auto-edit files</option>
-                <option value="auto">Mode: Auto in sandbox</option>
-                <option value="plan">Mode: Plan only</option>
-                <option value="bypass">Mode: Bypass permissions</option>
+                <option value="ask">Ask first</option>
+                <option value="edits">Auto-edit files</option>
+                <option value="auto">Auto in sandbox</option>
+                <option value="plan">Plan only</option>
+                <option value="bypass">Bypass permissions</option>
               </select>
             )}
             {(props.models.length > 0 || props.externalModels.length > 0 || props.onAddApi) && (

@@ -1,5 +1,5 @@
 /** The working folder as a tree, with open files in tabs that can be read, edited and saved. */
-import { ChevronDown, ChevronRight, Code2, Copy, FileText, FolderOpen, MessageSquarePlus, RefreshCw, Save, SquareTerminal, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Code2, Copy, File, FileCode, FileImage, FileJson, FileText, Folder, FolderOpen, MessageSquarePlus, RefreshCw, Save, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { fileContent, listFiles, saveFile, type Entry } from '../lib/api';
 import { copyText } from './common';
@@ -10,6 +10,27 @@ export function fenced(name: string, text: string): string {
   const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((m) => m.length));
   const fence = '`'.repeat(longest + 1);
   return `${fence}${name.includes('.') ? name.split('.').at(-1) : ''}\n${text}\n${fence}`;
+}
+
+function FileIcon({ name }: { name: string }) {
+  const kind = name.split('.').at(-1)!.toLowerCase();
+  const Icon = /^(js|jsx|ts|tsx|py|html|css|sh|ps1|bat|cmd|php|java|c|cpp|h|cs|go|rs|sql)$/.test(kind) ? FileCode
+    : /^(png|jpe?g|gif|svg|webp|ico|bmp)$/.test(kind) ? FileImage
+    : /^(json|ya?ml|toml)$/.test(kind) ? FileJson
+    : /^(txt|md|log|csv)$/.test(kind) ? FileText : File;
+  return <Icon size={14} />;
+}
+
+/** "D:\\a\\b" as D:\\ > a > b, ending with the open file. */
+function Breadcrumb({ folder, file }: { folder: string; file: string }) {
+  const parts = [...folder.split(/[\\/]/), ...file.split('/')].filter(Boolean);
+  if (!parts.length) return null;
+  if (/^[a-z]:$/i.test(parts[0]!)) parts[0] += '\\';
+  return (
+    <ol className="breadcrumb" aria-label="Location">
+      {parts.map((p, i) => <li key={i}>{i > 0 && <ChevronRight size={12} />}{p}</li>)}
+    </ol>
+  );
 }
 
 export const lineNumbers = (text: string) => Array.from({ length: text.split('\n').length }, (_, i) => i + 1).join('\n');
@@ -25,7 +46,7 @@ interface Open {
 // Kept per folder outside the component, so unsaved typing survives switching panels.
 const kept = new Map<string, { files: Open[]; current: string }>();
 
-export function FilesView({ apiKey, folder, shown, changed }: { apiKey: string; folder: string | undefined; shown: string; changed: string[] }) {
+export function FilesView({ apiKey, folder, shown, location, changed }: { apiKey: string; folder: string | undefined; shown: string; location: string; changed: string[] }) {
   const [tree, setTree] = useState<Record<string, Entry[]>>({});
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
@@ -108,7 +129,12 @@ export function FilesView({ apiKey, folder, shown, changed }: { apiKey: string; 
       return (
         <li key={path}>
           <button style={{ paddingLeft: 6 + depth * 14 }} onClick={() => (e.dir ? toggle(path) : view(path))}>
-            {e.dir ? (open.has(path) ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <FileText size={13} />} {e.name}{mark(path)}
+            {e.dir ? (
+              <>
+                {open.has(path) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <Folder size={14} className="folder-icon" />
+              </>
+            ) : <FileIcon name={e.name} />} {e.name}{mark(path)}
           </button>
           {e.dir && open.has(path) && <ul>{rows(path, depth + 1)}</ul>}
         </li>
@@ -129,6 +155,7 @@ export function FilesView({ apiKey, folder, shown, changed }: { apiKey: string; 
         {shown && <button className="button small" onClick={() => void copyText(shown)}><Copy size={13} /> Copy path</button>}
         <button className="button small" aria-label="Refresh files" onClick={() => [...new Set(['', ...open])].forEach(load)}><RefreshCw size={13} /></button>
       </div>
+      <Breadcrumb folder={location} file={file?.path ?? ''} />
       {error && <pre className="run-error">{error}</pre>}
       {state.files.length > 0 && (
         <div className="pty-tabs">
@@ -174,7 +201,7 @@ export function FilesView({ apiKey, folder, shown, changed }: { apiKey: string; 
           <input aria-label="Filter files" placeholder="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <ul className="tree">
             {filter.trim()
-              ? matches.map((m) => <li key={m}><button onClick={() => view(m)}><FileText size={13} /> {m}{mark(m)}</button></li>)
+              ? matches.map((m) => <li key={m}><button onClick={() => view(m)}><FileIcon name={m} /> {m}{mark(m)}</button></li>)
               : rows('', 0)}
             {!filter.trim() && tree['']?.length === 0 && <li className="help">The folder is empty.</li>}
           </ul>

@@ -1,7 +1,9 @@
+import { DEFAULT_ACCENT, isHex } from './accent';
 import type { McpServer, Settings } from './types';
 
 export const DEFAULTS: Settings = {
   theme: 'dark',
+  accent: DEFAULT_ACCENT,
   sendOnEnter: true,
   showStats: true,
   apiKey: '',
@@ -59,6 +61,7 @@ export function sanitizeSettings(input: unknown, base: Settings = DEFAULTS): Set
       if (!choices || choices.includes(value as string)) out[key] = value;
     }
   }
+  if (!isHex(out.accent as string)) out.accent = DEFAULT_ACCENT;
   out.pdfDpi = Math.min(300, Math.max(36, Math.round(out.pdfDpi as number) || 108));
   return out as unknown as Settings;
 }

@@ -7,6 +7,16 @@ export interface Todo {
   done: boolean;
 }
 
+/** The newest step list among a chat's tool calls. */
+export function todosOf(args: string | undefined): Todo[] {
+  try {
+    const given = (JSON.parse(args || '{}') as { todos?: unknown }).todos;
+    return Array.isArray(given) ? given.map((t: { task?: unknown; done?: unknown }) => ({ task: String(t.task), done: !!t.done })) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function TaskHeader(props: { todos: Todo[]; running: boolean; canUndo: boolean; onUndo: () => void }) {
   const [open, setOpen] = useState(true);
   const { todos } = props;
@@ -31,6 +41,7 @@ export function TaskHeader(props: { todos: Todo[]; running: boolean; canUndo: bo
               <li key={i} className={state}>
                 <span className="state">{state === 'done' ? <><Check size={13} /> Done</> : state === 'running' ? 'Running' : 'Next'}</span>
                 <span>{t.task}</span>
+                {state === 'running' && <span className="count">{i + 1} / {todos.length}</span>}
               </li>
             );
           })}

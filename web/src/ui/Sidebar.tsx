@@ -16,7 +16,7 @@ interface Props {
   chat: Chat;
   panel: 'chats' | 'tasks' | 'files';
   /** What each running reply is doing right now. */
-  running: { id: string; status: string; progress: number | null }[];
+  running: { id: string; status: string; steps: { done: number; total: number } | null }[];
   queue: Queued[];
   finished: string[];
   apiKey: string;
@@ -75,13 +75,22 @@ export function Sidebar(props: Props) {
       {props.running.length > 0 && (
         <>
           <h2>Running</h2>
-          {props.running.map((r) => (
-            <button key={r.id} className="running-card" onClick={() => props.onOpen(r.id)}>
-              <strong>{title(r.id)}</strong>
-              <span className="help">{r.status}</span>
-              <span className={`bar ${r.progress === null ? 'moving' : ''}`}><span style={{ width: `${(r.progress ?? 0.3) * 100}%` }} /></span>
-            </button>
-          ))}
+          {props.running.map((r) => {
+            const percent = r.steps ? Math.round((r.steps.done / r.steps.total) * 100) : null;
+            return (
+              <button key={r.id} className="running-card" onClick={() => props.onOpen(r.id)}>
+                <span className="running-top">
+                  <strong>{title(r.id)}</strong>
+                  {r.steps && <span className="count">{r.steps.done} / {r.steps.total}</span>}
+                </span>
+                <span className="running-bottom">
+                  <span className="help">{r.status}</span>
+                  {percent !== null && <span className="count">{percent}%</span>}
+                </span>
+                <span className={`bar ${percent === null ? 'moving' : ''}`}><span style={{ width: `${percent ?? 30}%` }} /></span>
+              </button>
+            );
+          })}
         </>
       )}
       {props.queue.length > 0 && (

@@ -514,6 +514,36 @@ await step('settings search, themes and persistence', async () => {
   assert.ok((await page.locator('.sidebar li').count()) > 3);
 });
 
+await step('the accent colour changes at once, is checked, and is remembered', async () => {
+  const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  const sendRed = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--danger').trim());
+  assert.equal(await accent(), '#c6613f');
+  const red = await sendRed();
+  await settings('General');
+  await page.getByRole('radio', { name: 'Violet' }).click();
+  assert.equal(await accent(), '#5b46e5');
+  const hex = page.getByRole('textbox', { name: 'Custom accent colour' });
+  await hex.fill('#12');
+  assert.equal(await hex.getAttribute('aria-invalid'), 'true');
+  assert.equal(await accent(), '#5b46e5');
+  await hex.fill('#228899');
+  assert.equal(await accent(), '#228899');
+  assert.equal(await sendRed(), red);
+  await page.screenshot({ path: join(shots, 'accent.png') });
+  await close();
+  await page.reload();
+  await page.getByText('Hello there').waitFor();
+  assert.equal(await accent(), '#228899');
+  await settings('General');
+  await page.getByRole('radio', { name: 'Rust (default)' }).click();
+  await page.getByRole('radio', { name: 'dark' }).click();
+  await close();
+  await page.screenshot({ path: join(shots, 'rust-dark.png') });
+  await settings('General');
+  await page.getByRole('radio', { name: 'light' }).click();
+  await close();
+});
+
 await step('a normal user sees only Wolfras AI', async () => {
   await settings('General');
   await page.locator('input[type=password]').fill(user);

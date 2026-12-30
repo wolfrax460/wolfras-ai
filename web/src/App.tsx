@@ -1,3 +1,5 @@
+import { StatusBar } from './ui/StatusBar';
+import { accentVariables } from './lib/accent';
 import { AlertTriangle, ArrowDown, KeyRound, Menu, Power, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { liveLabel, segmentsOf } from './lib/activity';
@@ -14,7 +16,7 @@ import { LiveView, type LiveTab, type ToolStep } from './ui/LiveView';
 import { SettingsModal, type Tab } from './ui/Settings';
 import { ApprovalCard, Palette, Rail, TopBar, type Section } from './ui/Shell';
 import { Sidebar } from './ui/Sidebar';
-import { TaskHeader, type Todo } from './ui/TaskHeader';
+import { TaskHeader, type Todo, todosOf } from './ui/TaskHeader';
 
 type Status = 'checking' | 'ok' | 'loading' | 'off' | 'down' | 'unauthorized';
 
@@ -132,7 +134,7 @@ export function App({ initial }: { initial: Settings }) {
   const caps = capsFor(settings.externalModel);
   // The folder picked for a chat not yet started, and this computer's default.
   const [newFolder, setNewFolder] = useState<string>();
-  const [home, setHome] = useState<{ folder: string; chosen: boolean } | null>(null);
+  const [home, setHome] = useState<{ folder: string; chosen: boolean; path?: string } | null>(null);
   const chat = useChat(settings, capsFor, connect, !!info?.agent, newFolder);
   const currentId = chat.current?.id;
   const chatFolder = chat.current ? chat.current.folder : newFolder;
@@ -140,6 +142,10 @@ export function App({ initial }: { initial: Settings }) {
   useEffect(() => {
     if (info?.agent) api.agentFolder(key).then(setHome, () => {});
   }, [info?.agent, key]);
+
+  useEffect(() => {
+    for (const [name, value] of Object.entries(accentVariables(settings.accent))) document.documentElement.style.setProperty(name, value);
+  }, [settings.accent]);
 
   useEffect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -202,16 +208,7 @@ export function App({ initial }: { initial: Settings }) {
   }, [agentOn, key, chatFolder]);
   useEffect(refreshChanges, [refreshChanges, results, chat.generating]);
 
-  let todos: Todo[] = [];
-  const list = steps.findLast((t) => t.name === 'todo_write');
-  if (list) {
-    try {
-      const given = (JSON.parse(list.args || '{}') as { todos?: unknown }).todos;
-      if (Array.isArray(given)) todos = given.map((t: { task?: unknown; done?: unknown }) => ({ task: String(t.task), done: !!t.done }));
-    } catch {
-      // Arguments still arriving.
-    }
-  }
+  const todos: Todo[] = todosOf(steps.findLast((t) => t.name === 'todo_write')?.args);
 
   const timings = chat.visible.findLast((m) => m.timings)?.timings;
   const used = timings ? (timings.prompt_n ?? 0) + (timings.cache_n ?? 0) + (timings.predicted_n ?? 0) : null;
@@ -416,8 +413,13 @@ export function App({ initial }: { initial: Settings }) {
   const modelLabel = outside
     ? settings.externalModel.replace('::', ': ')
     : modelName(models.find((m) => m.active)?.id ?? 'Wolfras AI', settings.modelNames);
-  const progress = todos.length && chat.generatingHere ? todos.filter((t) => t.done).length / todos.length : null;
-  const running = chat.running.map((r) => ({ id: r.id, status: liveLabel(r.messages), progress: r.id === currentId ? progress : null }));
+  const running = chat.running.map((r) => {
+    const call = segmentsOf(r.messages)
+      .flatMap((x) => (x.kind === 'steps' ? x.steps.filter((t): t is ToolStep => t.kind === 'tool') : []))
+      .findLast((t) => t.name === 'todo_write');
+    const list = todosOf(call?.args);
+    return { id: r.id, status: liveLabel(r.messages), steps: list.length ? { done: list.filter((t) => t.done).length, total: list.length } : null };
+  });
 
   return (
     <div className="app">
@@ -506,6 +508,7 @@ export function App({ initial }: { initial: Settings }) {
             admin={agentOn}
             folder={chatFolder}
             shownFolder={shownFolder}
+            defaultFolder={home?.path ?? ''}
             tab={liveTab}
             onTab={setLiveTab}
             onClose={() => setLiveOpen(false)}
@@ -520,6 +523,7 @@ export function App({ initial }: { initial: Settings }) {
           />
         )}
       </div>
+      <StatusBar apiKey={key} admin={!!info?.admin} folder={shownFolder || (home?.path ?? '')} running={chat.running.length} />
       {agentOn && settings.agentTools && settings.toolsEnabled && home && !home.chosen && (
         <FirstRun apiKey={key} onDone={(folder) => setHome({ folder, chosen: true })} />
       )}

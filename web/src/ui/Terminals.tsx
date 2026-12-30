@@ -47,7 +47,7 @@ async function add(api: Api, shell: { id: string; label: string }, folder: strin
     fontFamily: "Consolas, 'Cascadia Mono', ui-monospace, monospace",
     fontSize: 13,
     cursorBlink: true,
-    theme: { background: '#0b1020' },
+    theme: { background: '#141414' },
   });
   const fit = new FitAddon();
   term.loadAddon(fit);

@@ -1,3 +1,4 @@
+import { ACCENTS, isHex } from '../lib/accent';
 import { Bot, Code, Database, MessageSquare, Mic, Monitor, Moon, Package, Paperclip, Search, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { customJsonError } from '../lib/settings';
@@ -24,7 +25,7 @@ export interface SettingsProps {
 export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Claude' | 'Voice' | 'Data' | 'Developer';
 
 const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
-  { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'theme light dark system send message on enter show statistics speed token api key system message' },
+  { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'accent colour color theme light dark system send message on enter show statistics speed token api key system message' },
   { id: 'Chat', icon: <MessageSquare size={15} />, keywords: 'conversation tabs attachments parse pdf as image dpi show work in progress disable automatic scroll title llm' },
   { id: 'Models', icon: <Package size={15} />, keywords: 'offline local model turn on off memory ram external api key provider openai anthropic gemini openrouter search hugging face models names short detailed raw group by family modalities capabilities download manager' },
   { id: 'MCP', icon: <Paperclip size={15} />, keywords: 'agent web search internet browser files code mcp server url add tools browser javascript current time search chats' },
@@ -33,6 +34,30 @@ const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
   { id: 'Claude', icon: <Bot size={15} />, keywords: 'claude connector claude.ai remote files folders commands cloud server approve' },
   { id: 'Developer', icon: <Code size={15} />, keywords: 'pre-fill kv cache custom json parameters css reload app' },
 ];
+
+function AccentColor({ value, onChange }: { value: string; onChange: (color: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const shown = typed ?? value;
+  const valid = isHex(shown);
+  return (
+    <Row title="Accent Color" help={valid ? 'Changes at once. Stop buttons and errors stay red.' : 'Type # and six digits or letters a-f, like #c6613f.'}>
+      <div className="swatches" role="radiogroup" aria-label="Accent Color">
+        {ACCENTS.map((a) => (
+          <button key={a.color} type="button" className="swatch" role="radio" aria-checked={value === a.color} aria-label={a.name} title={a.name} style={{ background: a.color }} onClick={() => (setTyped(null), onChange(a.color))} />
+        ))}
+        <span className="swatch" data-testid="accent-preview" style={{ background: valid ? shown : 'transparent', borderColor: 'var(--line)' }} />
+        <input
+          className="hex" aria-label="Custom accent colour" aria-invalid={!valid} spellCheck={false} maxLength={7} value={shown}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            if (isHex(e.target.value)) onChange(e.target.value.toLowerCase());
+          }}
+          onBlur={() => setTyped(null)}
+        />
+      </div>
+    </Row>
+  );
+}
 
 function General({ settings: s, update }: SettingsProps) {
   return (
@@ -46,6 +71,7 @@ function General({ settings: s, update }: SettingsProps) {
           ))}
         </div>
       </Row>
+      <AccentColor value={s.accent} onChange={(accent) => update({ accent })} />
       <Row title="Send message on Enter" help="When off, Enter adds a new line and Ctrl/Cmd + Enter sends.">
         <Toggle label="Send message on Enter" checked={s.sendOnEnter} onChange={(v) => update({ sendOnEnter: v })} />
       </Row>
