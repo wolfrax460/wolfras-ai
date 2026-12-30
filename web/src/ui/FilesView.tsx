@@ -1,7 +1,7 @@
-/** The working folder as a tree with a filter, and a highlighted viewer. */
-import { ChevronDown, ChevronRight, Code2, Copy, FileText, FolderOpen, RefreshCw, SquareTerminal } from 'lucide-react';
+/** The working folder as a tree, with open files in tabs that can be read, edited and saved. */
+import { ChevronDown, ChevronRight, Code2, Copy, FileText, FolderOpen, MessageSquarePlus, RefreshCw, Save, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { fileContent, listFiles, type Entry } from '../lib/api';
+import { fileContent, listFiles, saveFile, type Entry } from '../lib/api';
 import { copyText } from './common';
 import { Markdown } from './Markdown';
 
@@ -12,13 +12,31 @@ export function fenced(name: string, text: string): string {
   return `${fence}${name.includes('.') ? name.split('.').at(-1) : ''}\n${text}\n${fence}`;
 }
 
-export function FilesView({ apiKey, folder, shown }: { apiKey: string; folder: string | undefined; shown: string }) {
+export const lineNumbers = (text: string) => Array.from({ length: text.split('\n').length }, (_, i) => i + 1).join('\n');
+
+interface Open {
+  path: string;
+  /** As on disk when it was read or last saved. */
+  saved: string;
+  text: string;
+  editing: boolean;
+}
+
+// Kept per folder outside the component, so unsaved typing survives switching panels.
+const kept = new Map<string, { files: Open[]; current: string }>();
+
+export function FilesView({ apiKey, folder, shown, changed }: { apiKey: string; folder: string | undefined; shown: string; changed: string[] }) {
   const [tree, setTree] = useState<Record<string, Entry[]>>({});
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [matches, setMatches] = useState<string[]>([]);
-  const [file, setFile] = useState<{ path: string; text: string } | null>(null);
   const [error, setError] = useState('');
+  const [, setVersion] = useState(0);
+  const id = folder ?? '';
+  if (!kept.has(id)) kept.set(id, { files: [], current: '' });
+  const state = kept.get(id)!;
+  const redraw = () => setVersion((v) => v + 1);
+  const file = state.files.find((f) => f.path === state.current);
 
   const load = useCallback(
     (path: string) =>
@@ -31,7 +49,6 @@ export function FilesView({ apiKey, folder, shown }: { apiKey: string; folder: s
   useEffect(() => {
     setTree({});
     setOpen(new Set());
-    setFile(null);
     load('');
   }, [load]);
 
@@ -41,11 +58,37 @@ export function FilesView({ apiKey, folder, shown }: { apiKey: string; folder: s
     return () => clearTimeout(timer);
   }, [apiKey, folder, filter]);
 
-  const view = (path: string) =>
+  /** Reads the file again unless there is unsaved typing, so changes by the AI show. */
+  const view = (path: string) => {
+    state.current = path;
+    redraw();
     void fileContent(apiKey, folder, path).then(
-      (r) => (setFile({ path, text: r.text }), setError('')),
+      (r) => {
+        const old = state.files.find((f) => f.path === path);
+        if (!old) state.files.push({ path, saved: r.text, text: r.text, editing: false });
+        else if (old.text === old.saved) Object.assign(old, { saved: r.text, text: r.text });
+        setError('');
+        redraw();
+      },
       (e: Error) => setError(e.message),
     );
+  };
+
+  const close = (path: string) => {
+    const f = state.files.find((x) => x.path === path);
+    if (f && f.text !== f.saved && !confirm(`${path} has changes that are not saved. Close it anyway?`)) return;
+    state.files = state.files.filter((x) => x.path !== path);
+    if (state.current === path) state.current = '';
+    redraw();
+  };
+
+  const save = (f: Open) => {
+    const text = f.text;
+    void saveFile(apiKey, { folder, path: f.path, text, was: f.saved }).then(
+      () => ((f.saved = text), setError(''), redraw()),
+      (e: Error) => setError(e.message),
+    );
+  };
 
   const toggle = (path: string) => {
     const next = new Set(open);
@@ -57,13 +100,15 @@ export function FilesView({ apiKey, folder, shown }: { apiKey: string; folder: s
     setOpen(next);
   };
 
+  const mark = (path: string) => changed.includes(path) && <span className="ai-changed" title="Changed by the AI" aria-hidden="true">●</span>;
+
   const rows = (dir: string, depth: number): React.ReactNode =>
     tree[dir]?.map((e) => {
       const path = dir ? `${dir}/${e.name}` : e.name;
       return (
         <li key={path}>
           <button style={{ paddingLeft: 6 + depth * 14 }} onClick={() => (e.dir ? toggle(path) : view(path))}>
-            {e.dir ? (open.has(path) ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <FileText size={13} />} {e.name}
+            {e.dir ? (open.has(path) ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <FileText size={13} />} {e.name}{mark(path)}
           </button>
           {e.dir && open.has(path) && <ul>{rows(path, depth + 1)}</ul>}
         </li>
@@ -85,17 +130,51 @@ export function FilesView({ apiKey, folder, shown }: { apiKey: string; folder: s
         <button className="button small" aria-label="Refresh files" onClick={() => [...new Set(['', ...open])].forEach(load)}><RefreshCw size={13} /></button>
       </div>
       {error && <pre className="run-error">{error}</pre>}
+      {state.files.length > 0 && (
+        <div className="pty-tabs">
+          <span className={`pty-tab ${file ? '' : 'on'}`}><button onClick={() => { state.current = ''; redraw(); }}>Files</button></span>
+          {state.files.map((f) => (
+            <span key={f.path} className={`pty-tab ${f.path === state.current ? 'on' : ''}`}>
+              <button title={f.path} onClick={() => view(f.path)}>{f.path.split('/').at(-1)}{f.text !== f.saved && ' *'} {mark(f.path)}</button>
+              <button aria-label={`Close ${f.path}`} onClick={() => close(f.path)}><X size={12} /></button>
+            </span>
+          ))}
+        </div>
+      )}
       {file ? (
         <>
-          <div className="file-head"><strong>{file.path}</strong><button className="button small" onClick={() => setFile(null)}>Back to files</button></div>
-          <Markdown text={fenced(file.path, file.text)} />
+          <div className="file-head">
+            <strong>{file.path}</strong>
+            <button className="button small" title="Mention this file in your message" onClick={() => window.dispatchEvent(new CustomEvent('wolfras-mention', { detail: file.path }))}><MessageSquarePlus size={13} /> Add to chat</button>
+            {!file.saved.includes('\0') && (
+              <button className="button small" onClick={() => { file.editing = !file.editing; redraw(); }}>{file.editing ? 'View' : 'Edit'}</button>
+            )}
+            {file.text !== file.saved && <button className="button small" onClick={() => save(file)}><Save size={13} /> Save</button>}
+          </div>
+          <div className="numbered">
+            <pre aria-hidden="true">{lineNumbers(file.text)}</pre>
+            {file.editing ? (
+              <textarea
+                aria-label={`Edit ${file.path}`} spellCheck={false} wrap="off" rows={file.text.split('\n').length + 1} value={file.text}
+                onChange={(e) => { file.text = e.target.value; redraw(); }}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                    e.preventDefault();
+                    if (file.text !== file.saved) save(file);
+                  }
+                }}
+              />
+            ) : (
+              <Markdown text={fenced(file.path, file.text)} />
+            )}
+          </div>
         </>
       ) : (
         <>
           <input aria-label="Filter files" placeholder="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <ul className="tree">
             {filter.trim()
-              ? matches.map((m) => <li key={m}><button onClick={() => view(m)}><FileText size={13} /> {m}</button></li>)
+              ? matches.map((m) => <li key={m}><button onClick={() => view(m)}><FileText size={13} /> {m}{mark(m)}</button></li>)
               : rows('', 0)}
             {!filter.trim() && tree['']?.length === 0 && <li className="help">The folder is empty.</li>}
           </ul>

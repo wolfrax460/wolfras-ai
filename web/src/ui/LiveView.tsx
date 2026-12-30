@@ -1,7 +1,7 @@
 /** What the AI is doing: changed files, commands, pages and every tool call. */
-import { X } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useState } from 'react';
-import type { FileChange } from '../lib/api';
+import { openAgentBrowser, type FileChange } from '../lib/api';
 import { diff } from '../lib/diff';
 import { FilesView } from './FilesView';
 import { Terminals } from './Terminals';
@@ -54,14 +54,17 @@ export function LiveView(props: {
   size: number | null;
 }) {
   const [picked, setPicked] = useState('');
+  const [wide, setWide] = useState(false);
+  const [problem, setProblem] = useState('');
   const change = props.changes.find((c) => c.path === picked) ?? props.changes.at(-1);
   return (
-    <section className="live" aria-label="Live view">
+    <section className={`live ${wide ? 'wide' : ''}`} aria-label="Live view">
       <div className="live-tabs" role="tablist">
         {(['Code', 'Files', 'Terminal', 'Browser', 'Log'] as const).filter((t) => props.admin || t !== 'Files').map((t) => (
           <button key={t} role="tab" aria-selected={props.tab === t} onClick={() => props.onTab(t)}>{t}</button>
         ))}
         <span className="grow" />
+        <button aria-label={wide ? 'Narrower panel' : 'Wider panel'} title={wide ? 'Narrower' : 'Wider'} onClick={() => setWide(!wide)}>{wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
         <button aria-label="Hide live view" title="Hide" onClick={props.onClose}><X size={16} /></button>
       </div>
       <div className="live-body">
@@ -88,7 +91,7 @@ export function LiveView(props: {
           ) : (
             <p className="help">Files the AI changes show up here.</p>
           ))}
-        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} />}
+        {props.tab === 'Files' && props.admin && <FilesView apiKey={props.apiKey} folder={props.folder} shown={props.shownFolder} changed={props.changes.map((c) => c.path)} />}
         {props.tab === 'Terminal' && (
           <>
             <details className="ai-runs" open={!props.admin || (!window.wolfrasDesktop && props.steps.some((s) => SHELL.has(s.name)))}>
@@ -100,7 +103,18 @@ export function LiveView(props: {
               : <TerminalView apiKey={props.apiKey} folder={props.folder} />)}
           </>
         )}
-        {props.tab === 'Browser' && <Runs steps={props.steps.filter((s) => WEB.has(s.name))} empty="Pages the AI reads show up here. Its browser also opens as a real window." />}
+        {props.tab === 'Browser' && (
+          <>
+            {props.admin && (
+              <>
+                <button className="button small" onClick={() => void openAgentBrowser(props.apiKey).then(() => setProblem(''), (e: Error) => setProblem(e.message))}>Open the AI's browser to sign in</button>
+                <p className="help">This browser has its own profile, separate from yours. The AI can use only the accounts you sign into there, and the sign-ins are saved with the app.</p>
+                {problem && <pre className="run-error">{problem}</pre>}
+              </>
+            )}
+            <Runs steps={props.steps.filter((s) => WEB.has(s.name))} empty="Pages the AI reads show up here." />
+          </>
+        )}
         {props.tab === 'Log' &&
           (props.steps.length ? (
             <ol className="log">{props.steps.map((s) => <li key={s.id}><strong>{s.name}</strong> {argument(s).slice(0, 120)}</li>)}</ol>

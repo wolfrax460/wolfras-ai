@@ -176,6 +176,13 @@ export function createAgent(config: Config) {
     list: (dir: string) => plain.list(dir),
     names: (filter: string) => plain.names(filter),
     read: (name: string) => plain.read(name),
+    /** False when the file is no longer what the owner was looking at. */
+    save(name: string, content: string, was: string): boolean {
+      if (plain.read(name) !== was) return false;
+      plain.write(name, content);
+      return true;
+    },
+    openBrowser: (url: string) => browser.open(url),
     shells: () => shell.targets(),
     terminal: (target: unknown, command: string, from: string, root: boolean, onData: (text: string) => void, signal: AbortSignal) =>
       shell.terminal(shell.choose(target), command, from, root, onData, signal),

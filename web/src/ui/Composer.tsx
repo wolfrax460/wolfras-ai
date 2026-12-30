@@ -90,6 +90,13 @@ export function Composer(props: Props) {
     setReading(false);
   };
 
+  // "Add to chat" in the Files panel.
+  useEffect(() => {
+    const mention = (e: Event) => setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}@${(e as CustomEvent<string>).detail} `);
+    window.addEventListener('wolfras-mention', mention);
+    return () => window.removeEventListener('wolfras-mention', mention);
+  }, []);
+
   const canSend = props.ready && !reading && (!!text.trim() || files.length > 0);
 
   const submit = async (value = text, attached = files) => {

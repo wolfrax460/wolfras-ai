@@ -423,6 +423,15 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         req.query.filter ? { matches: agent.names(req.query.filter) } : { entries: agent.list(req.query.path ?? '') }));
     app.get<{ Querystring: { folder?: string; path?: string } }>('/api/files/content', { onRequest: adminOnly }, async (req) =>
       inChat(req.query.folder, () => ({ text: agent.read(req.query.path ?? '') })));
+    /** The owner's own edit. "was" is what they started from, so a change made meanwhile is not lost. */
+    app.put<{ Body: { folder?: unknown; path?: unknown; text?: unknown; was?: unknown } }>('/api/files/content', { onRequest: adminOnly }, async (req, reply) => {
+      const { folder, path, text, was } = req.body ?? {};
+      if (typeof path !== 'string' || typeof text !== 'string' || typeof was !== 'string') throw new BadRequest('"path", "text" and "was" are required');
+      return inChat(folder, () =>
+        agent.save(path, text, was)
+          ? { saved: true }
+          : fail(reply, 409, 'The file changed on disk since you opened it. Close its tab and open it again.'));
+    });
     app.post<{ Body: { id?: unknown; title?: unknown } }>('/api/agent/chat-folder', { onRequest: adminOnly }, async (req) => {
       const { id, title } = req.body ?? {};
       if (typeof id !== 'string' || typeof title !== 'string') throw new BadRequest('"id" and "title" are required');
@@ -437,6 +446,15 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         return inChat(folder, () => ({ file: agent.transcript(id, title, markdown) }));
       },
     );
+    /** Opens the AI's own browser window, for the owner to sign in there. */
+    app.post('/api/agent/browser', { onRequest: adminOnly }, async (_req, reply) => {
+      try {
+        await agent.openBrowser('https://duckduckgo.com/');
+      } catch (error) {
+        return fail(reply, 500, (error as Error).message);
+      }
+      return { opened: true };
+    });
     app.get('/api/terminal', { onRequest: adminOnly }, async () => ({ shells: agent.shells() }));
     // Output is sent as it arrives. The last line, after a record separator, says where it ended.
     app.post<{ Body: { target?: unknown; command?: unknown; cwd?: unknown; root?: unknown; folder?: unknown } }>(

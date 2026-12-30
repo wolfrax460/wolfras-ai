@@ -46,6 +46,29 @@ There is no limit on tool calls in a reply. **Stop** ends one chat, **Stop all**
 
 The right panel has a **Terminal** for your own commands (Enter runs, "root" for installing packages; no interactive programs such as `vim`) and **Files**, with a filter and a viewer. In the desktop app, Files can open the folder in Explorer, VS Code or PowerShell.
 
+## Real terminals (desktop app)
+
+Open the **Terminal** tab and press **+**. You get the shells on this computer: PowerShell, Command Prompt, PowerShell 7 if installed, and every WSL distribution (Ubuntu, Kali and so on). Each tab starts in the chat's folder and stays running while you do other things. Ctrl+C copies selected text, otherwise it interrupts; Ctrl+V pastes. What you type there is not shown to the AI. In a normal web browser the tab keeps the simpler line-by-line terminal.
+
+## Files
+
+The **Files** tab opens files in tabs with line numbers. **Edit**, then **Save** (Ctrl+S). If the file changed on disk after you opened it, saving is refused so nothing is overwritten. **Add to chat** puts `@path` in your message so the AI reads that file. An orange dot marks files the AI changed.
+
+## Your Ubuntu and Kali on the flash disk
+
+1. Install the app on the flash disk (`install-to-flash.bat`).
+2. On the computer that has your Ubuntu and Kali, run `copy-wsl-to-flash.bat` and give the folder, for example `E:\WolfrasAI`.
+3. On any Windows computer with WSL 2, the app's Terminal tab shows **Ubuntu (on this disk)** and **Kali (on this disk)**. The AI can use them too if you answered yes to shell access.
+
+Know before you use it:
+
+- Your files, passwords, SSH keys and tokens inside those distributions travel on the flash disk. Anyone holding it can read them.
+- They are copies. Changes on the flash disk and on your computer do not sync.
+- They need free space on the flash disk (the script checks first), and they are slower there than on an SSD.
+- The other computer needs WSL 2 installed (`wsl --install`, which needs an administrator once).
+- Close the app before unplugging. If Windows says the disk is in use, run `wsl --shutdown`.
+- Never run `wsl --unregister wolfras-...`: it deletes the copy.
+
 ## Ubuntu and Kali
 
 The AI can run commands in the computer's own WSL Ubuntu and Kali. `setup-wsl.bat` installs them on the drive you choose. Then set `ALLOW_HOST_SHELL=true` in `.env` (the installer asks) and restart.

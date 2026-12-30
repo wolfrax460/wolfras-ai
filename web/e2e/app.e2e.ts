@@ -263,6 +263,20 @@ await step('a terminal to type in, a files view, and bypass mode', async () => {
   await page.locator('.tree').getByRole('button', { name: 'note.txt', exact: true }).click();
   await page.locator('.files-view .code', { hasText: 'remember the wolf' }).waitFor();
   await page.screenshot({ path: join(shots, 'files.png') });
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Edit note.txt' }).fill('the wolf was edited\nsecond line');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).waitFor({ state: 'detached' });
+  assert.equal(readFileSync(join(dir, 'workspace', 'note.txt'), 'utf8'), 'the wolf was edited\nsecond line');
+  // Changed on disk meanwhile: saving must not overwrite it.
+  await page.getByRole('textbox', { name: 'Edit note.txt' }).fill('my version');
+  writeFileSync(join(dir, 'workspace', 'note.txt'), 'their version');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('changed on disk').waitFor();
+  assert.equal(readFileSync(join(dir, 'workspace', 'note.txt'), 'utf8'), 'their version');
+  await page.getByRole('button', { name: 'Add to chat' }).click();
+  assert.match(await box().inputValue(), /@note\.txt/);
+  await box().fill('');
 
   await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('bypass');
   await page.getByRole('button', { name: 'New', exact: true }).click();

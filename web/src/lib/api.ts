@@ -98,6 +98,9 @@ export const listFiles = (key: string, folder: string | undefined, path: string,
   json<{ entries: Entry[]; matches: string[] }>(`/api/files${query({ folder, path, filter })}`, key);
 export const fileContent = (key: string, folder: string | undefined, path: string) =>
   json<{ text: string }>(`/api/files/content${query({ folder, path })}`, key);
+export const saveFile = (key: string, body: { folder?: string; path: string; text: string; was: string }) =>
+  json<{ saved: boolean }>('/api/files/content', key, { method: 'PUT', json: body });
+export const openAgentBrowser = (key: string) => json<{ opened: boolean }>('/api/agent/browser', key, { method: 'POST', json: {} });
 export const createChatFolder = (key: string, id: string, title: string) =>
   json<{ folder: string }>('/api/agent/chat-folder', key, { method: 'POST', json: { id, title } });
 export const saveTranscript = (key: string, body: { folder?: string; id: string; title: string; markdown: string }) =>

@@ -86,8 +86,8 @@ kbd { font: 11px ui-monospace, Consolas, monospace; }
 .allow { padding: 0 16px; border-radius: 8px; background: var(--ask); color: #1a1204; font-weight: 700; }
 
 .live { width: clamp(320px, 30vw, 460px); flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); }
-.live-tabs { display: flex; gap: 4px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-.live-tabs button { padding: 6px 12px; border-radius: 8px; color: var(--muted); }
+.live-tabs { display: flex; gap: 2px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.live-tabs button { padding: 6px 8px; border-radius: 8px; color: var(--muted); }
 .live-tabs button[aria-selected='true'] { background: var(--raised); color: var(--text); }
 .live-body { flex: 1; overflow: auto; padding: 12px; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .live-body > * { flex: none; }
@@ -313,3 +313,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pty-host { flex: 1; min-height: 0; background: #0b1020; border-radius: 6px; overflow: hidden; }
 .pty { height: 100%; padding: 4px; box-sizing: border-box; }
 .pty .xterm { height: 100%; }
+.live.wide { width: min(65vw, 1100px); }
+.ai-changed { margin-left: 4px; color: var(--ask); font-size: 10px; }
+.file-head { flex-wrap: wrap; }
+.numbered { display: flex; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; overflow: auto; font: 12px/1.6 ui-monospace, Consolas, monospace; }
+.numbered > pre { margin: 0; padding: 10px 8px; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--line); font: inherit; }
+.numbered textarea { flex: 1; min-width: 0; margin: 0; padding: 10px; border: 0; background: var(--field); color: var(--text); font: inherit; white-space: pre; resize: none; overflow-x: auto; overflow-y: hidden; }
+.numbered .markdown { flex: 1 0 auto; }
+.numbered .code { margin: 0; border: 0; border-radius: 0; }
+.numbered .code-head { display: none; }
+.numbered .code pre { margin: 0; padding: 10px; font: inherit; white-space: pre; overflow: visible; }
+.numbered .code pre code { font: inherit; padding: 0; white-space: pre; }
