@@ -4,6 +4,7 @@ interface Window {
     pickFolder: () => Promise<string | null>;
     confirm: (message: string) => boolean;
     alert: (message: string) => void;
+    keepAwake: (on: boolean) => Promise<void>;
     openIn: (app: 'explorer' | 'vscode' | 'powershell', folder: string) => Promise<void>;
     terminal: {
       shells: () => Promise<{ id: string; label: string }[]>;

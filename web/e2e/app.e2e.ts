@@ -372,7 +372,7 @@ await step('queue, live view, command search, undo and advanced panel', async ()
   await page.keyboard.press('Enter');
   assert.equal(await page.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected'), 'true');
   await page.getByRole('button', { name: 'Advanced' }).click();
-  await page.getByText(/of [\d.]+ GB/).waitFor();
+  await page.getByText(/^[\d.]+ of [\d.]+ GB$/).waitFor();
   await page.screenshot({ path: join(shots, 'advanced.png') });
   await page.keyboard.press('Escape');
 });

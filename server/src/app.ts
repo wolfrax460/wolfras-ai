@@ -333,6 +333,16 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   });
 
   // ---- MCP: only public servers, through the safe fetch ----
+  /** Says why, from the kind of failure only: the server's own words are not repeated. */
+  function mcpProblem(error: unknown): string {
+    const { code, name } = error as { code?: unknown; name?: string };
+    if (name === 'UnauthorizedError' || code === 401 || code === 403)
+      return `That MCP server refused the sign-in (${typeof code === 'number' ? code : 401}). Put its token in Settings > MCP. Servers that only offer a browser sign-in (OAuth) are not supported yet.`;
+    if (code === 404 || code === 405) return `That MCP server answered ${code}. Check the address: it often ends in /mcp.`;
+    if (code === 429) return 'That MCP server says there were too many requests. Wait a minute.';
+    if (typeof code === 'number' && code >= 500) return `That MCP server has a problem of its own (${code}).`;
+    return 'Could not talk to that MCP server. It must be reachable on the internet and support Streamable HTTP.';
+  }
   async function mcpAction(reply: FastifyReply, action: () => Promise<unknown>) {
     try {
       return await action();
@@ -340,7 +350,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       if (error instanceof BadRequest || error instanceof BlockedUrl) return fail(reply, 400, error.message);
       const cause = (error as { cause?: unknown }).cause;
       if (cause instanceof BlockedUrl) return fail(reply, 400, cause.message);
-      return fail(reply, 502, 'Could not talk to that MCP server. It must support Streamable HTTP.');
+      return fail(reply, 502, mcpProblem(error));
     }
   }
 
@@ -484,6 +494,23 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         if (error instanceof ToolError) throw new BadRequest(error.message);
         throw error;
       }
+      return connector.view();
+    });
+    /** The desktop app's side of phone remote control. */
+    app.put<{ Body: { state?: unknown } }>('/api/remote/state', { onRequest: adminOnly, bodyLimit: 2_000_000 }, async (req) => ({ sent: await connector.publish(req.body?.state ?? null) }));
+    app.get('/api/remote/commands', { onRequest: adminOnly }, async (req, reply) => {
+      const gone = new AbortController();
+      reply.raw.once('close', () => gone.abort());
+      return { commands: await connector.commands(gone.signal) };
+    });
+    app.post<{ Body: { id?: unknown; ok?: unknown; text?: unknown } }>('/api/remote/result', { onRequest: adminOnly }, async (req) => {
+      const { id, ok, text } = req.body ?? {};
+      if (typeof id !== 'string') throw new BadRequest('"id" is required');
+      connector.answer(id, ok === true, String(text ?? ''));
+      return { received: true };
+    });
+    app.post('/api/remote/sign-out', { onRequest: adminOnly }, async () => {
+      connector.signOutPhones();
       return connector.view();
     });
     app.post<{ Body: { text?: unknown } }>('/api/connector/message', { onRequest: adminOnly }, async (req) => {

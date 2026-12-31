@@ -1,14 +1,15 @@
 import { StatusBar } from './ui/StatusBar';
-import { accentVariables } from './lib/accent';
 import { AlertTriangle, ArrowDown, KeyRound, Menu, Power, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { liveLabel, segmentsOf } from './lib/activity';
+import { accentVariables } from './lib/accent';
+import { liveLabel, segmentsOf, summary } from './lib/activity';
 import * as api from './lib/api';
 import * as approval from './lib/approval';
 import { storeSettings, uid } from './lib/db';
 import { modelName } from './lib/models';
 import type { Attachment, ModelEntry, ServerInfo, Settings } from './lib/types';
 import { useChat } from './lib/useChat';
+import { useRemote } from './lib/useRemote';
 import { Composer } from './ui/Composer';
 import { FirstRun } from './ui/FirstRun';
 import { Messages } from './ui/Messages';
@@ -324,6 +325,152 @@ export function App({ initial }: { initial: Settings }) {
   const openTabs = tabs.flatMap((id) => chat.conversations.find((c) => c.id === id) ?? []);
   const empty = !chat.visible.length;
 
+  const pickModel = (id: string) => {
+    update({ externalModel: id.includes('::') ? id : '' });
+    void chat.setModel(id.includes('::') ? id : '');
+    if (id && !id.includes('::')) {
+      external.current = '';
+      void api.modelAction(key, 'load', id).then(connect, connect);
+    }
+  };
+  const enqueue = (text: string, files: Attachment[], target: string | null) => setQueue((q) => [...q, { id: uid(), text, files, target }]);
+
+  // --- phone remote control (the desktop app only) ---
+  const remoteOn = !!window.wolfrasDesktop && !!claude?.settings.remote;
+  useEffect(() => {
+    void window.wolfrasDesktop?.keepAwake(remoteOn);
+  }, [remoteOn]);
+  const modelChoices = [
+    ...(info?.admin ? models.map((m) => ({ id: m.id, label: modelName(m.id, settings.modelNames) })) : []),
+    ...(info?.externalModels ?? []).map((id) => ({ id, label: id.replace('::', ': ') })),
+  ];
+  const short = (text: string) => (text.length > 6000 ? `${text.slice(0, 6000)}\n…` : text);
+  const latest = useRef({ chat, status, chatFolder });
+  latest.current = { chat, status, chatFolder };
+  useRemote(
+    remoteOn,
+    key,
+    () => {
+      const open = chat.current;
+      const mineRunning = running.some((r) => r.id === open?.id);
+      const items: { kind: string; text: string }[] = [];
+      let replies: typeof chat.visible = [];
+      const flush = () => {
+        for (const part of segmentsOf(replies)) {
+          // While it runs, a step with no result yet is not one that failed.
+          const text = part.kind === 'steps' ? summary(part.steps.filter((x) => !mineRunning || x.kind !== 'tool' || x.result !== undefined)) : short(part.text);
+          if (text) items.push({ kind: part.kind, text });
+        }
+        replies = [];
+      };
+      for (const m of chat.visible) {
+        if (m.role !== 'user') replies.push(m);
+        else {
+          flush();
+          items.push({ kind: 'user', text: short(m.content || 'Attached files') });
+        }
+      }
+      flush();
+      const mine = running.find((r) => r.id === open?.id);
+      return {
+        accent: accentVariables(settings.accent),
+        chats: chat.conversations.slice(0, 40).map((c) => {
+          const live = running.find((r) => r.id === c.id);
+          return { id: c.id, title: c.title, running: !!live, label: live?.status ?? '', done: live?.steps?.done ?? 0, total: live?.steps?.total ?? 0 };
+        }),
+        open: {
+          id: open?.id ?? null,
+          title: open?.title ?? '',
+          items: items.slice(-40),
+          todos: todos.slice(0, 30),
+          running: !!mine,
+          label: mine?.status ?? '',
+        },
+        approvals: approval.all().slice(0, 5).map((a) => ({
+          id: a.id,
+          name: a.name,
+          chat: a.chat?.title ?? '',
+          // All of it, or the phone may only say no.
+          ...((detail) => ({ detail: detail.slice(0, 20_000), cut: detail.length > 20_000 }))(typeof a.args.command === 'string' ? a.args.command : JSON.stringify(a.args, null, 2)),
+          root: approval.runsAsRoot(a.args),
+          sandboxed: a.sandboxed,
+        })),
+        models: modelChoices,
+        model: settings.externalModel || (models.find((m) => m.active)?.id ?? ''),
+        modelLabel,
+        folder: shownFolder || (home?.path ?? ''),
+        modeLabel: { ask: 'Ask first', edits: 'Auto-edit files', auto: 'Auto in sandbox', plan: 'Plan only', bypass: 'Bypass permissions' }[settings.permissionMode],
+        bypass: settings.permissionMode === 'bypass',
+        problem: chat.error || (status === 'ok' ? '' : status === 'loading' ? 'The model is loading.' : status === 'off' ? 'The offline model is off on the computer.' : 'The app has a problem. Check the computer.'),
+      };
+    },
+    async (command) => {
+      const now = () => latest.current.chat;
+      const id = typeof command.chat === 'string' ? command.chat : null;
+      switch (command.type) {
+        case 'open':
+          // A folder picked for an unstarted chat does not carry over.
+          setNewFolder(undefined);
+          await now().open(id);
+          return '';
+        case 'send': {
+          const text = String(command.text ?? '').trim();
+          if (!text) throw new Error('The message is empty');
+          if (id && !now().conversations.some((c) => c.id === id)) throw new Error('That chat was deleted on the computer.');
+          const hold = (why: string) => {
+            if (!id && queue.some((q) => q.target === null)) throw new Error('A new chat is already waiting to start.');
+            enqueue(text, [], id);
+            return why;
+          };
+          if (id && now().isRunning(id)) {
+            if (command.queue || !now().steer(text, [], id)) return hold('Queued: it is sent after this reply.');
+          } else if (latest.current.status !== 'ok') return hold('Waiting: it is sent when the model is ready.');
+          else if (id) {
+            follow.current = true;
+            // Named, so a click on the computer cannot redirect it.
+            if (!(await now().send(text, [], id))) return hold('Queued: that chat is busy.');
+          } else {
+            setNewFolder(undefined);
+            await now().open(null);
+            await new Promise((r) => setTimeout(r, 100));
+            if (now().current) throw new Error('The computer switched chats just then. Try again.');
+            follow.current = true;
+            void now().send(text, []);
+          }
+          return '';
+        }
+        case 'stop':
+          if (id) now().stopChat(id);
+          return '';
+        case 'stopAll':
+          stopAll();
+          return '';
+        case 'approve': {
+          const waiting = approval.all().find((a) => a.id === command.id);
+          if (!waiting) throw new Error('That question was already answered.');
+          waiting.answer(command.allowed === true);
+          return '';
+        }
+        case 'model':
+          if (!modelChoices.some((m) => m.id === command.id)) throw new Error('No such model');
+          pickModel(command.id!);
+          return '';
+        case 'files':
+        case 'file': {
+          // The chat the phone is looking at, whatever the computer shows now.
+          const chat = now().conversations.find((c) => c.id === id);
+          if (id && !chat) throw new Error('That chat was deleted on the computer.');
+          const folder = chat ? chat.folder : latest.current.chatFolder;
+          const path = String(command.path ?? '');
+          if (command.type === 'file') return (await api.fileContent(key, folder, path)).text.slice(0, 100_000);
+          return JSON.stringify((await api.listFiles(key, folder, path)).entries.slice(0, 500));
+        }
+        default:
+          throw new Error('Unknown command');
+      }
+    },
+  );
+
   const composer = (
     <Composer
       settings={settings}
@@ -338,14 +485,7 @@ export function App({ initial }: { initial: Settings }) {
       ready={status === 'ok' || status === 'loading'}
       generating={chat.generating}
       models={info?.admin ? models : []}
-      onPickModel={(id) => {
-        update({ externalModel: id.includes('::') ? id : '' });
-        void chat.setModel(id.includes('::') ? id : '');
-        if (id && !id.includes('::')) {
-          external.current = '';
-          void api.modelAction(key, 'load', id).then(connect, connect);
-        }
-      }}
+      onPickModel={pickModel}
       localOff={!!info?.off}
       onAddApi={info?.admin ? () => openSettings('Models') : undefined}
       onThinking={(thinking) => update({ thinking })}
@@ -353,11 +493,11 @@ export function App({ initial }: { initial: Settings }) {
         follow.current = true;
         if (chat.generating && chat.steer(text, files)) return Promise.resolve(true);
         if (status === 'ok') return chat.send(text, files);
-        setQueue((q) => [...q, { id: uid(), text, files, target: chat.current?.id ?? null }]);
+        enqueue(text, files, chat.current?.id ?? null);
         return Promise.resolve(true);
       }}
       onStop={chat.stop}
-      onQueue={(text, files) => setQueue((q) => [...q, { id: uid(), text, files, target: chat.current?.id ?? null }])}
+      onQueue={(text, files) => enqueue(text, files, chat.current?.id ?? null)}
     />
   );
 
@@ -526,7 +666,7 @@ export function App({ initial }: { initial: Settings }) {
           />
         )}
       </div>
-      <StatusBar apiKey={key} admin={!!info?.admin} folder={shownFolder || (home?.path ?? '')} running={chat.running.length} />
+      <StatusBar remote={remoteOn} apiKey={key} admin={!!info?.admin} folder={shownFolder || (home?.path ?? '')} running={chat.running.length} />
       {agentOn && settings.agentTools && settings.toolsEnabled && home && !home.chosen && (
         <FirstRun apiKey={key} onDone={(folder) => setHome({ folder, chosen: true })} />
       )}

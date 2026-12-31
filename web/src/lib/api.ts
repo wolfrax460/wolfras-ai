@@ -115,7 +115,7 @@ export const browserView = (key: string) => json<BrowserView>('/api/browser', ke
 export const browserInput = (key: string, action: object) => json<BrowserView>('/api/browser', key, { method: 'POST', json: action });
 export type Permission = 'off' | 'ask' | 'allow';
 export interface ConnectorView {
-  settings: { enabled: boolean; url: string; token: string; hasToken: boolean; folders: string[]; writes: Permission; commands: Permission };
+  settings: { enabled: boolean; url: string; token: string; hasToken: boolean; folders: string[]; writes: Permission; commands: Permission; remote: boolean };
   status: string;
   canAsk: boolean;
   activity: {
@@ -267,3 +267,18 @@ export const agentStop = (key: string) => json('/api/agent/stop', key, { method:
 export const setLocalModel = (key: string, on: boolean) => json('/api/local-model', key, { method: 'POST', json: { on } });
 export const providerModels = (key: string, target: { name: string } | { baseUrl: string; apiKey: string }) =>
   json<{ models: string[] }>('/api/providers/models', key, { method: 'POST', json: target });
+
+export interface RemoteCommand {
+  type: string;
+  chat?: string | null;
+  text?: string;
+  queue?: boolean;
+  id?: string;
+  allowed?: boolean;
+  path?: string;
+}
+export const remoteState = (key: string, state: object) => json<{ sent: boolean }>('/api/remote/state', key, { method: 'PUT', json: { state } });
+export const remoteCommands = (key: string, signal: AbortSignal) => json<{ commands: { id: string; command: RemoteCommand }[] }>('/api/remote/commands', key, { signal });
+export const remoteResult = (key: string, id: string, ok: boolean, text: string) =>
+  json('/api/remote/result', key, { method: 'POST', json: { id, ok, text } }).then(() => {}, () => {});
+export const signOutPhones = (key: string) => json<ConnectorView>('/api/remote/sign-out', key, { method: 'POST' });

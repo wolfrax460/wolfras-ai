@@ -4,7 +4,7 @@ import { computerMemory } from '../lib/api';
 
 const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 
-export function StatusBar({ apiKey, admin, folder, running }: { apiKey: string; admin: boolean; folder: string; running: number }) {
+export function StatusBar({ apiKey, admin, folder, running, remote }: { remote?: boolean; apiKey: string; admin: boolean; folder: string; running: number }) {
   const [memory, setMemory] = useState<{ used: number; total: number } | null>(null);
   useEffect(() => {
     if (!admin) return;
@@ -19,6 +19,7 @@ export function StatusBar({ apiKey, admin, folder, running }: { apiKey: string; 
       {memory && <span>Memory used: {gb(memory.used)} of {gb(memory.total)} GB</span>}
       {folder && <span title={folder}>Folder: {folder}</span>}
       <span>{running === 1 ? '1 running task' : `${running} running tasks`}</span>
+      {remote && <span className="remote-on">Phone control is on</span>}
     </footer>
   );
 }

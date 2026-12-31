@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { _electron } from 'playwright-core';
+import { _electron, chromium } from 'playwright-core';
 import { startFake } from '../../server/test/fake-llama.js';
 // @ts-expect-error: plain JavaScript.
 import { createRelay } from '../../connector/relay.mjs';
@@ -139,6 +139,67 @@ await claude('reply_to_user', { text: 'Title added, see the file.' });
 await page.locator('.bubble.claude', { hasText: 'Title added' }).waitFor();
 console.log('ok  messages go to Claude and its answer shows in the tab');
 if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'desktop-claude.png') });
+
+// The phone: sign in on a phone-sized browser and drive this app.
+await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+await modal.getByRole('button', { name: 'Remote', exact: true }).click();
+await modal.getByRole('switch', { name: 'Phone remote control' }).or(modal.getByRole('checkbox', { name: 'Phone remote control' })).click();
+await modal.getByRole('button', { name: 'Save', exact: true }).click();
+await modal.getByRole('status').filter({ hasText: /^Connected$/ }).waitFor({ timeout: 20_000 });
+await page.keyboard.press('Escape');
+await page.getByText('Phone control is on').waitFor();
+
+const chrome = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : process.platform === 'win32' ? 'msedge' : 'chrome' });
+const phone = await chrome.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: 'dark' });
+phone.on('pageerror', (e) => errors.push(e.message));
+const shot = async (name: string) => process.env.SHOTS && (await phone.screenshot({ path: join(process.env.SHOTS, `phone-${name}.png`) }));
+await phone.goto(`${relayUrl}/app`);
+await phone.getByLabel('Connector password').fill(password);
+await phone.getByRole('button', { name: 'Sign in' }).click();
+await phone.getByRole('button', { name: 'New chat' }).click();
+await phone.getByText('Write to the AI on your computer.').waitFor();
+await phone.getByLabel('Message').fill('hello from the phone');
+await phone.getByRole('button', { name: 'Send', exact: true }).click();
+await phone.locator('.user', { hasText: 'hello from the phone' }).waitFor({ timeout: 20_000 });
+await phone.locator('.answer', { hasText: 'You said: hello from the phone' }).waitFor({ timeout: 20_000 });
+await page.locator('.user .bubble', { hasText: 'hello from the phone' }).waitFor();
+await shot('chat');
+console.log('ok  a message from the phone is answered on the computer, and shown on both');
+
+// In a folder of the owner's own, changing a file asks first.
+await page.getByRole('button', { name: 'Working folder' }).click();
+await page.getByRole('button', { name: 'Working folder' }).filter({ hasText: 'wai-pick-' }).waitFor();
+await phone.getByLabel('Message').fill('save a note');
+await phone.getByRole('button', { name: 'Send', exact: true }).click();
+const question = phone.getByRole('region', { name: 'Permission request' });
+await question.waitFor({ timeout: 20_000 });
+await shot('approval');
+await question.getByRole('button', { name: 'Allow once' }).click();
+await phone.locator('.answer', { hasText: 'Wrote 17 characters' }).waitFor({ timeout: 30_000 });
+assert.equal(readFileSync(join(work, 'note.txt'), 'utf8'), 'remember the wolf');
+console.log('ok  the phone answers the permission question and the file is written');
+
+await phone.getByRole('button', { name: 'Tasks' }).click();
+await phone.getByText('Nothing is running').waitFor();
+await phone.getByRole('button', { name: 'Files' }).click();
+await phone.getByRole('button', { name: 'note.txt' }).click();
+await phone.getByText('remember the wolf').waitFor();
+await shot('files');
+await phone.getByRole('button', { name: 'Remote' }).click();
+await phone.getByText('Model:', { exact: false }).waitFor();
+await shot('remote');
+await phone.getByRole('button', { name: 'Chats menu' }).click();
+await phone.locator('#recent button').first().waitFor();
+await shot('menu');
+console.log('ok  tasks, files, remote screen and chat list on the phone');
+
+await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+await modal.getByRole('button', { name: 'Remote', exact: true }).click();
+await modal.getByRole('button', { name: 'Sign out all phones' }).click();
+await phone.getByLabel('Connector password').waitFor({ timeout: 20_000 });
+await page.keyboard.press('Escape');
+console.log('ok  signing out all phones closes the phone');
+await chrome.close();
 relay.closeAllConnections();
 relay.close();
 

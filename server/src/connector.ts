@@ -2,6 +2,7 @@
  * The computer's end of the Wolfras Connector (connector/relay.mjs). It asks the owner's server
  * for work from claude.ai, does it inside the shared folders, and records it for the Claude tab.
  */
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
@@ -18,6 +19,10 @@ export interface ConnectorSettings {
   folders: string[];
   writes: Permission;
   commands: Permission;
+  /** The owner's phone may drive the desktop app. */
+  remote: boolean;
+  /** Changing it signs every phone out. */
+  phones: string;
 }
 
 export interface Activity {
@@ -45,9 +50,13 @@ export interface Message {
 
 export type Approve = (title: string, detail: string) => Promise<boolean>;
 
-const EMPTY: ConnectorSettings = { enabled: false, url: '', token: '', folders: [], writes: 'ask', commands: 'ask' };
+const EMPTY: ConnectorSettings = { enabled: false, url: '', token: '', folders: [], writes: 'ask', commands: 'ask', remote: false, phones: '' };
 const APPROVAL_SECONDS = 60;
 const SHOWN = 4000;
+/** How long the app has to carry out something the phone asked. */
+const REMOTE_SECONDS = 20;
+/** How long the app's request for phone commands is held open. */
+const HOLD_SECONDS = 20;
 /** Below the time a tool call may take. */
 const WAIT_SECONDS = 45;
 
@@ -127,6 +136,35 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     if (list.length > 50) list.shift();
   };
   let count = 0;
+
+  // --- the phone ---
+  const fromPhone: { id: string; command: Record<string, unknown> }[] = [];
+  const answers = new Map<string, (result: { ok: boolean; text: string }) => void>();
+  let collector: ((list: typeof fromPhone) => void) | null = null;
+
+  function deliver() {
+    if (collector && fromPhone.length) collector(fromPhone.splice(0));
+  }
+
+  /** Waits for the desktop app to carry it out. */
+  const forPhone = (command: Record<string, unknown>) =>
+    new Promise<{ ok: boolean; text: string }>((done) => {
+      if (!settings.remote) return done({ ok: false, text: 'Remote control is off on the computer.' });
+      const item = { id: randomBytes(12).toString('hex'), command };
+      const finish = (result: { ok: boolean; text: string }) => {
+        clearTimeout(timer);
+        answers.delete(item.id);
+        // Never carried out after the phone was told it failed.
+        const at = fromPhone.indexOf(item);
+        if (at >= 0) fromPhone.splice(at, 1);
+        done(result);
+      };
+      const timer = setTimeout(() => finish({ ok: false, text: 'No answer from Wolfras AI. It may still be running: look at the chat before sending again.' }), REMOTE_SECONDS * 1000);
+      answers.set(item.id, finish);
+      fromPhone.push(item);
+      deliver();
+    });
+
   let status = 'Off';
   let loop: AbortController | null = null;
   const shells = new Map<string, ReturnType<typeof createShell>>();
@@ -237,6 +275,13 @@ export function createConnector(config: Config, approve: Approve | null = deskto
   }
 
   async function execute(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string; messages?: string }> {
+    if (name === 'remote') {
+      const { phones, ...command } = args;
+      if (phones !== settings.phones) return { ok: false, text: 'Phone access changed. Sign in again.' };
+      return forPhone(command);
+    }
+    // Remote control alone does not let Claude in.
+    if (!settings.enabled) return { ok: false, text: 'The owner has switched Claude off in Wolfras AI.' };
     if (name === 'wait_for_message' || name === 'reply_to_user') {
       try {
         return { ok: true, text: await chat(name, args) };
@@ -272,22 +317,26 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     loop?.abort();
     loop = null;
     status = 'Off';
+    collector?.([]);
+    for (const answer of [...answers.values()]) answer({ ok: false, text: 'Remote control was switched off.' });
   }
+
+  /** Sends one request to the owner's server as this computer. */
+  const post = (path: string, body: unknown, signal: AbortSignal) =>
+    fetch(`${settings.url}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${settings.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+    });
 
   function start(): void {
     stop();
-    if (!settings.enabled) return;
+    if (!settings.enabled && !settings.remote) return;
     const run = new AbortController();
     loop = run;
     status = 'Connecting…';
-    const { url, token } = settings;
-    const post = (path: string, body: unknown) =>
-      fetch(`${url}${path}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.any([run.signal, AbortSignal.timeout(60_000)]),
-      });
+    const { url } = settings;
     void (async () => {
       let asked = false;
       while (!run.signal.aborted) {
@@ -297,7 +346,7 @@ export function createConnector(config: Config, approve: Approve | null = deskto
             const health = await fetch(`${url}/health`, { signal: AbortSignal.any([run.signal, AbortSignal.timeout(20_000)]) });
             if (!health.ok || ((await health.json()) as { name?: string }).name !== 'wolfras-connector') throw new Error('That address is not a Wolfras Connector.');
           }
-          const poll = post('/agent/poll', { computer: hostname() });
+          const poll = post('/agent/poll', { computer: hostname(), remote: settings.remote, phones: settings.phones }, run.signal);
           const early = setTimeout(() => !run.signal.aborted && (status = 'Connected'), asked ? 0 : 1500);
           const answer = await poll.finally(() => clearTimeout(early));
           if (answer.status === 401) throw new Error('The server refused the computer token. Check AGENT_TOKEN.');
@@ -307,7 +356,7 @@ export function createConnector(config: Config, approve: Approve | null = deskto
           status = 'Connected';
           if (job) {
             void execute(job.name, job.args ?? {})
-              .then((result) => post('/agent/result', { id: job.id, ...result }))
+              .then((result) => post('/agent/result', { id: job.id, ...result }, run.signal))
               .catch(() => {});
           }
         } catch (error) {
@@ -320,12 +369,45 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     })();
   }
 
+  function persist() {
+    mkdirSync(config.dataDir, { recursive: true });
+    writeFileSync(file, JSON.stringify(settings, null, 2), { mode: 0o600 });
+  }
+
   return {
     execute,
+    /** What the phone should show. Kept by the server only while remote control is on. */
+    async publish(state: unknown): Promise<boolean> {
+      if (!settings.remote || !loop) return false;
+      return post('/agent/state', { state }, loop.signal).then((r) => r.ok, () => false);
+    },
+    /** The app asks what the phone wants done; the answer is held until there is something. */
+    commands(gone: AbortSignal): Promise<typeof fromPhone> {
+      collector?.([]);
+      return new Promise((done) => {
+        const finish = (list: typeof fromPhone) => {
+          clearTimeout(timer);
+          if (collector === finish) collector = null;
+          done(list);
+        };
+        const timer = setTimeout(() => finish([]), HOLD_SECONDS * 1000);
+        gone.addEventListener('abort', () => finish([]), { once: true });
+        collector = finish;
+        deliver();
+      });
+    },
+    answer(id: string, ok: boolean, text: string): void {
+      answers.get(id)?.({ ok, text: text.slice(0, 200_000) });
+    },
+    signOutPhones(): void {
+      settings = { ...settings, phones: randomBytes(12).toString('hex') };
+      persist();
+      start();
+    },
     start,
     stop,
     view: () => ({
-      settings: { ...settings, token: '', hasToken: !!settings.token },
+      settings: { ...settings, token: '', phones: '', hasToken: !!settings.token },
       status,
       canAsk: !!approve,
       activity,
@@ -350,17 +432,22 @@ export function createConnector(config: Config, approve: Approve | null = deskto
         folders: Array.isArray(next.folders) ? [...new Set(next.folders.map((f) => String(f).trim()).filter(Boolean))] : settings.folders,
         writes: permission(next.writes, settings.writes),
         commands: permission(next.commands, settings.commands),
+        remote: typeof next.remote === 'boolean' ? next.remote : settings.remote,
+        // Switching remote control off and on again also signs old phones out.
+        phones: next.remote === false || !settings.phones ? randomBytes(12).toString('hex') : settings.phones,
       };
+      if (merged.remote && (!url || !merged.token)) throw new ToolError('Give the server address and the computer token first.');
       if (url && !/^https:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url)) throw new ToolError('The address must start with https://');
       if (merged.enabled) {
         if (!url || !merged.token) throw new ToolError('Give the server address and the computer token first.');
         if (!merged.folders.length) throw new ToolError('Add at least one folder to share.');
         merged.folders.forEach(checkFolder);
       }
+      // Tell the server at once, so old sign-ins and the last screen do not linger there.
+      if (settings.remote && !merged.remote) void post('/agent/bye', {}, AbortSignal.timeout(10_000)).catch(() => {});
       settings = merged;
       shells.clear();
-      mkdirSync(config.dataDir, { recursive: true });
-      writeFileSync(file, JSON.stringify(settings, null, 2), { mode: 0o600 });
+      persist();
       start();
     },
   };

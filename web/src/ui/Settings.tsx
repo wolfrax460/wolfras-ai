@@ -1,5 +1,5 @@
 import { ACCENTS, isHex } from '../lib/accent';
-import { Bot, Code, Database, MessageSquare, Mic, Monitor, Moon, Package, Paperclip, Search, SlidersHorizontal, Sun, X } from 'lucide-react';
+import { Bot, Code, Database, MessageSquare, Mic, Monitor, Moon, Package, Paperclip, Search, SlidersHorizontal, Smartphone, Sun, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { customJsonError } from '../lib/settings';
 import type { Capabilities, Settings } from '../lib/types';
@@ -8,6 +8,7 @@ import { ClaudeTab } from './ClaudeTab';
 import { DataTab } from './DataTab';
 import { McpTab } from './McpTab';
 import { ModelsTab } from './ModelsTab';
+import { RemoteTab } from './RemoteTab';
 
 export interface SettingsProps {
   settings: Settings;
@@ -22,7 +23,7 @@ export interface SettingsProps {
   onLocal: (on: boolean) => void;
 }
 
-export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Claude' | 'Voice' | 'Data' | 'Developer';
+export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Claude' | 'Remote' | 'Voice' | 'Data' | 'Developer';
 
 const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
   { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'accent colour color theme light dark system send message on enter show statistics speed token api key system message' },
@@ -32,6 +33,7 @@ const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
   { id: 'Voice', icon: <Mic size={15} />, keywords: 'transcription transcribe voice messages boost quiet speech noise suppression echo cancellation automatic gain microphone' },
   { id: 'Data', icon: <Database size={15} />, keywords: 'import export delete all backup conversations settings zip jsonl' },
   { id: 'Claude', icon: <Bot size={15} />, keywords: 'claude connector claude.ai remote files folders commands cloud server approve' },
+  { id: 'Remote', icon: <Smartphone size={15} />, keywords: 'phone mobile remote control app sign out connector server' },
   { id: 'Developer', icon: <Code size={15} />, keywords: 'pre-fill kv cache custom json parameters css reload app' },
 ];
 
@@ -197,6 +199,7 @@ const PANELS: Record<Tab, (p: SettingsProps) => ReactNode> = {
   Models: (p) => <ModelsTab {...p} />,
   MCP: (p) => <McpTab {...p} />,
   Claude: (p) => <ClaudeTab {...p} />,
+  Remote: (p) => <RemoteTab {...p} />,
   Voice: (p) => <VoiceTab {...p} />,
   Data: (p) => <DataTab {...p} />,
   Developer: (p) => <Developer {...p} />,

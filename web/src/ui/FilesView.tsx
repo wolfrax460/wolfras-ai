@@ -144,7 +144,7 @@ export function FilesView({ apiKey, folder, shown, location, changed }: { apiKey
   const desktop = window.wolfrasDesktop;
   return (
     <div className="files-view">
-      <div className="open-in">
+      <div className="open-in files-toolbar">
         {desktop && (
           <>
             <button className="button small" onClick={() => void desktop.openIn('explorer', shown)}><FolderOpen size={13} /> Explorer</button>

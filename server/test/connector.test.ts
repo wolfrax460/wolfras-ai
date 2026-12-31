@@ -156,3 +156,78 @@ describe('Claude connector', () => {
     expect((await call('list_folders')).text).toMatch(/not connected/);
   }, 30_000);
 });
+
+describe('phone remote control', () => {
+  const phone = async (path: string, token: string, body?: object) => {
+    const res = await fetch(`${url}${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const login = async (given = password) => phone('/phone/login', '', { password: given });
+  const connected = async (check: () => Promise<boolean>) => {
+    for (let i = 0; i < 80 && !(await check()); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await check()).toBe(true);
+  };
+  let token = '';
+
+  it('is closed until the owner switches it on', async () => {
+    connector.save({ enabled: true, url, token: agentToken, folders: [shared], remote: false });
+    await connected(async () => (await login()).status === 403);
+    expect((await login('wrong password here')).status).toBe(401);
+    expect(await connector.publish({ secret: 1 })).toBe(false);
+  });
+
+  it('carries the screen to the phone and commands to the computer, without letting Claude in', async () => {
+    connector.save({ enabled: false, remote: true });
+    await connected(async () => (await login()).status === 200);
+    token = (await login()).data.token;
+    expect(await connector.publish({ hello: 'phone' })).toBe(true);
+    await connected(async () => (await phone('/phone/state', token)).data.state?.hello === 'phone');
+    const gone = new AbortController();
+    const collected = connector.commands(gone.signal);
+    const sent = phone('/phone/command', token, { type: 'send', text: 'from my phone' });
+    const [item] = await collected;
+    expect(item!.command).toMatchObject({ type: 'send', text: 'from my phone' });
+    connector.answer(item!.id, true, 'done');
+    expect((await sent).data).toEqual({ ok: true, text: 'done' });
+    expect((await connector.execute('list_folders', {})).ok).toBe(false);
+    expect((await phone('/phone/command', token, { type: 'run_command' })).status).toBe(400);
+    expect((await phone('/phone/state', 'made.up')).status).toBe(401);
+  });
+
+  it('signs phones out', async () => {
+    connector.signOutPhones();
+    await connected(async () => (await phone('/phone/state', token)).status === 401);
+    token = (await login()).data.token;
+    connector.save({ remote: false });
+    connector.save({ enabled: true });
+    await connected(async () => (await phone('/phone/state', token)).status === 403);
+    connector.save({ remote: true });
+    await connected(async () => (await phone('/phone/state', token)).status === 401);
+  });
+
+  it('cuts off at once when only remote control was on', async () => {
+    connector.save({ enabled: false, remote: true });
+    await connected(async () => (await login()).status === 200);
+    token = (await login()).data.token;
+    await connector.publish({ private: 'screen' });
+    connector.save({ remote: false });
+    await connected(async () => (await phone('/phone/state', token)).status === 403);
+    expect((await phone('/phone/command', token, { type: 'stopAll' })).status).toBe(403);
+  });
+
+  it('serves only the phone app files', async () => {
+    const page = await fetch(`${url}/app`);
+    expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect(await page.text()).toContain('Wolfras AI');
+    expect((await fetch(`${url}/app/..%2Frelay.mjs`)).status).toBe(404);
+  });
+});
+
+describe("the owner's own app", () => {
+  it('is not throttled by the shared-server limits in a copied .env', () => {
+    const env = { RATE_LIMIT_PER_MINUTE: '60', QUEUE_PER_KEY: '2' };
+    expect(loadConfig({ ...env, OPEN_APP: 'true' }).rateLimitPerMinute).toBe(1_000_000);
+    expect(loadConfig({ ...env, OPEN_APP: 'true' }).queuePerKey).toBe(100);
+    expect(loadConfig(env).rateLimitPerMinute).toBe(60);
+  });
+});

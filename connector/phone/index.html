@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#000000">
+<title>Wolfras AI</title>
+<link rel="manifest" href="/app/manifest.json">
+<link rel="icon" href="/app/icon-192.png">
+<link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<form id="login" hidden>
+  <img src="/app/icon-192.png" alt="" width="72" height="72">
+  <h1>Wolfras AI</h1>
+  <p>Control the app on your computer.</p>
+  <input id="password" type="password" autocomplete="current-password" placeholder="Connector password" aria-label="Connector password" required>
+  <button class="primary">Sign in</button>
+  <p id="login-problem" class="problem" role="alert"></p>
+</form>
+<div id="shell" hidden>
+  <header>
+    <button id="menu" class="round" aria-label="Chats menu"></button>
+    <strong id="title">Wolfras AI</strong>
+    <button id="new" class="round" aria-label="New chat"></button>
+  </header>
+  <div id="banner" role="status" hidden></div>
+  <main id="view"></main>
+  <form id="composer">
+    <textarea id="message" rows="1" placeholder="Message your computer" aria-label="Message"></textarea>
+    <div class="composer-row">
+      <button type="button" id="model" class="chip">Model</button>
+      <span class="grow"></span>
+      <button type="button" id="queue" class="chip" hidden>Queue</button>
+      <button type="button" id="stop" class="round stop" aria-label="Stop" hidden></button>
+      <button type="submit" id="send" class="round send" aria-label="Send"></button>
+    </div>
+  </form>
+  <nav aria-label="Sections"></nav>
+  <div id="scrim" hidden></div>
+  <aside id="drawer" hidden>
+    <h2>Wolfras AI</h2>
+    <input id="search" type="search" placeholder="Search chats" aria-label="Search chats">
+    <div id="recent"></div>
+  </aside>
+  <div id="sheet" hidden></div>
+</div>
+<script src="/app/app.js"></script>
+</body>
+</html>

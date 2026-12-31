@@ -11,6 +11,7 @@
  *   PORT          default 8787
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -40,6 +41,19 @@ const same = (a, b) => timingSafeEqual(sha(String(a)), sha(String(b)));
 const escape = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const CLAUDE = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'];
 
+/** The phone app's files. Only these names are ever served. */
+const PHONE = {
+  '/app': ['index.html', 'text/html; charset=utf-8'],
+  '/app/': ['index.html', 'text/html; charset=utf-8'],
+  '/app/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/app/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/app/manifest.json': ['manifest.json', 'application/manifest+json'],
+  '/app/icon-192.png': ['icon-192.png', 'image/png'],
+  '/app/icon-512.png': ['icon-512.png', 'image/png'],
+};
+/** What a phone may ask the computer to do. */
+const PHONE_COMMANDS = ['open', 'send', 'stop', 'stopAll', 'approve', 'model', 'files', 'file'];
+
 export function createRelay(options) {
   const { password, agentToken, extraRedirects = [], pollSeconds = 25, jobSeconds = 200 } = options;
   const publicUrl = String(options.publicUrl ?? '').replace(/\/+$/, '');
@@ -62,7 +76,21 @@ export function createRelay(options) {
   const redirectOk = (uri) => CLAUDE.includes(uri) || extraRedirects.includes(uri);
 
   const codes = new Map();
-  let failures = [];
+  // Wrong passwords are counted per address, so a stranger cannot easily lock the owner out.
+  const failures = new Map();
+  const addressOf = (req) =>
+    (options.trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim()) || req.socket.remoteAddress || '';
+  const recent = (list) => list.filter((t) => Date.now() - t < 900_000);
+  const blocked = (req) => {
+    let all = 0;
+    for (const [who, list] of failures) {
+      const kept = recent(list);
+      if (kept.length) failures.set(who, kept), (all += kept.length);
+      else failures.delete(who);
+    }
+    return (failures.get(addressOf(req))?.length ?? 0) >= 8 || all >= 200;
+  };
+  const failed = (req) => failures.set(addressOf(req), [...(failures.get(addressOf(req)) ?? []), Date.now()]);
 
   // --- jobs waiting for the computer ---
   const queue = [];
@@ -71,6 +99,26 @@ export function createRelay(options) {
   let seen = 0;
   let computer = null;
   const online = () => poller !== null || Date.now() - seen < 40_000;
+
+  // --- the phone: what the computer last showed, held in memory only ---
+  let remote = { on: false, phones: '' };
+  let state = null;
+  let rev = 1;
+  const watchers = new Set();
+  const show = (next) => {
+    state = next;
+    rev++;
+    for (const wake of [...watchers]) wake();
+  };
+
+  /** Phone commands still waiting are thrown away, never run later. */
+  const forget = () => {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].name !== 'remote') continue;
+      const [job] = queue.splice(i, 1);
+      waiting.get(job.id)?.({ ok: false, text: 'Phone access changed. Sign in again.' });
+    }
+  };
 
   const hand = () => {
     if (poller && queue.length) poller(queue.shift());
@@ -164,10 +212,9 @@ ${['client_id', 'redirect_uri', 'state', 'code_challenge'].map((n) => `<input ty
         if (params.response_type !== 'code' || !params.code_challenge || params.code_challenge_method !== 'S256') return send(res, 400, 'This app did not ask in the expected way (PKCE S256 is required).', headers);
         return send(res, 200, page(params), headers);
       }
-      failures = failures.filter((t) => Date.now() - t < 900_000);
-      if (failures.length >= 8) return send(res, 429, page(params, 'Too many wrong passwords. Wait 15 minutes.'), headers);
+      if (blocked(req)) return send(res, 429, page(params, 'Too many wrong passwords. Wait 15 minutes.'), headers);
       if (!same(params.password ?? '', password)) {
-        failures.push(Date.now());
+        failed(req);
         return send(res, 401, page(params, 'Wrong password.'), headers);
       }
       const code = randomBytes(32).toString('base64url');
@@ -196,17 +243,96 @@ ${['client_id', 'redirect_uri', 'state', 'code_challenge'].map((n) => `<input ty
 
     const bearer = /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
 
+    // --- the phone ---
+    if (PHONE[path] && req.method === 'GET') {
+      const [name, type] = PHONE[path];
+      res.writeHead(200, {
+        'content-type': type,
+        'cache-control': 'no-cache',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        'referrer-policy': 'no-referrer',
+      });
+      return res.end(readFileSync(new URL(`./phone/${name}`, import.meta.url)));
+    }
+    if (path === '/phone/login' && req.method === 'POST') {
+      // Another website cannot send this type without being asked first.
+      if (!String(req.headers['content-type']).startsWith('application/json')) return send(res, 415, { error: 'Send JSON' });
+      const body = JSON.parse(await read(req, 2_000));
+      if (blocked(req)) return send(res, 429, { error: 'Too many wrong passwords. Wait 15 minutes.' });
+      // The password first, so a stranger learns nothing about the computer.
+      if (!same(body.password ?? '', password)) {
+        failed(req);
+        return send(res, 401, { error: 'Wrong password.' });
+      }
+      if (!online()) return send(res, 503, { error: 'The computer is not connected. Open Wolfras AI on it.' });
+      if (!remote.on) return send(res, 403, { error: 'Remote control is off. Switch it on in Wolfras AI > Settings > Remote.' });
+      return send(res, 200, { token: sign({ type: 'phone', phones: remote.phones, exp: Date.now() + 30 * 86_400_000 }) });
+    }
+    if (path === '/phone/state' || path === '/phone/command') {
+      // Checked again after waiting: the owner may have switched it off meanwhile.
+      const refused = () => {
+        const phone = open(bearer, 'phone');
+        if (!phone) return [401, 'Sign in again.'];
+        // Not "signed out": the computer may only be asleep or the server just restarted.
+        if (!online()) return [503, 'The computer is not connected.'];
+        if (!remote.on) return [403, 'Remote control is off on the computer.'];
+        if (phone.phones !== remote.phones) return [401, 'Sign in again.'];
+        return null;
+      };
+      let no = refused();
+      if (no) return send(res, no[0], { error: no[1] });
+      if (path === '/phone/state') {
+        if (Number(url.searchParams.get('rev')) === rev) {
+          await new Promise((done) => {
+            const finish = () => {
+              clearTimeout(timer);
+              watchers.delete(finish);
+              done();
+            };
+            const timer = setTimeout(finish, pollSeconds * 1000);
+            res.once('close', finish);
+            watchers.add(finish);
+          });
+          no = refused();
+          if (no) return send(res, no[0], { error: no[1] });
+          if (Number(url.searchParams.get('rev')) === rev) return send(res, 200, { rev, computer });
+        }
+        return send(res, 200, { rev, computer, state });
+      }
+      if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+      const command = JSON.parse(await read(req, 100_000));
+      if (!PHONE_COMMANDS.includes(command.type)) return send(res, 400, { error: 'Unknown command' });
+      // The computer checks this too, in case phones were signed out while it waited.
+      const result = await ask('remote', { ...command, phones: open(bearer, 'phone').phones });
+      return send(res, 200, { ok: result.ok, text: result.text });
+    }
+
     // --- the computer ---
     if (path.startsWith('/agent/') && req.method === 'POST') {
       if (!bearer || !same(bearer, agentToken)) return send(res, 401, { error: 'Wrong computer token' });
-      const body = JSON.parse(await read(req, 1_000_000));
+      const body = JSON.parse(await read(req, 2_000_000));
       seen = Date.now();
+      if (path === '/agent/bye') {
+        remote = { on: false, phones: '' };
+        forget();
+        show(null);
+        return send(res, 200, { received: true });
+      }
+      if (path === '/agent/state') {
+        if (remote.on) show(body.state ?? null);
+        return send(res, 200, { received: true });
+      }
       if (path === '/agent/result') {
         waiting.get(body.id)?.({ ok: body.ok === true, text: String(body.text ?? ''), messages: String(body.messages ?? '') });
         return send(res, 200, { received: true });
       }
       if (path === '/agent/poll') {
         computer = String(body.computer ?? 'computer').slice(0, 80);
+        const next = { on: body.remote === true, phones: String(body.phones ?? '') };
+        const changed = next.on !== remote.on || next.phones !== remote.phones;
+        remote = next;
+        if (changed) forget(), show(null);
         poller?.(null); // only one computer at a time
         const job = await new Promise((done) => {
           const finish = (value) => {
@@ -274,7 +400,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const env = process.env;
   try {
     const port = Number(env.PORT) || 8787;
-    createRelay({ publicUrl: env.PUBLIC_URL, password: env.PASSWORD, agentToken: env.AGENT_TOKEN }).listen(port, () =>
+    createRelay({ publicUrl: env.PUBLIC_URL, password: env.PASSWORD, agentToken: env.AGENT_TOKEN, trustProxy: env.TRUST_PROXY === '1' }).listen(port, () =>
       console.log(`Wolfras Connector on port ${port}. Add ${env.PUBLIC_URL}/mcp in Claude.`));
   } catch (error) {
     console.error(error.message);

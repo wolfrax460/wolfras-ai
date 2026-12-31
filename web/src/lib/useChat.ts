@@ -35,6 +35,8 @@ export function useChat(
   /** Messages for a reply that is still being written; it takes them at its next step. */
   const steering = useRef(new Map<string, { text: string; attachments: Attachment[] }[]>());
   const [steers, setSteers] = useState<Record<string, number>>({});
+  /** Replies that are finishing and can take nothing more. */
+  const closing = useRef(new Set<string>());
 
   const refresh = useCallback(async () => setConversations(await db.listConversations()), []);
   useEffect(() => void refresh(), [refresh]);
@@ -205,6 +207,7 @@ export function useChat(
 
       // Stopped or failed first: keep what was typed, and say it was not answered.
       if (takeSteering()) keep({ ...blank('assistant'), note: 'Stopped before this message was answered.' });
+      closing.current.add(conversation.id);
       const fresh = (await db.getConversation(conversation.id)) ?? null;
       // The chat may have been deleted while the reply was being written.
       if (fresh) {
@@ -221,6 +224,7 @@ export function useChat(
       }
       setLives(({ [conversation.id]: _done, ...rest }) => rest);
       aborts.current.delete(conversation.id);
+      closing.current.delete(conversation.id);
       if (!fresh || signal.aborted) return;
 
       const answer = produced.at(-1)?.content;
@@ -294,9 +298,9 @@ export function useChat(
   );
 
   /** Sends into the reply being written, without stopping it. False when nothing is being written. */
-  const steer = useCallback((text: string, attachments: Attachment[]) => {
-    const id = currentId.current;
-    if (!id || !aborts.current.has(id)) return false;
+  const steer = useCallback((text: string, attachments: Attachment[], chat?: string) => {
+    const id = chat ?? currentId.current;
+    if (!id || !aborts.current.has(id) || closing.current.has(id)) return false;
     const list = [...(steering.current.get(id) ?? []), { text, attachments }];
     steering.current.set(id, list);
     setSteers((all) => ({ ...all, [id]: list.length }));
@@ -387,6 +391,7 @@ export function useChat(
     open, reload, send, steer, regenerate, edit, showBranch, rename, remove, setFolder, setModel,
     stop: () => current && aborts.current.get(current.id)?.abort(),
     stopAll: () => aborts.current.forEach((c) => c.abort()),
+    stopChat: (id: string) => aborts.current.get(id)?.abort(),
     dismissError: () => setError(''),
   };
 }

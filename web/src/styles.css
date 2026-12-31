@@ -400,3 +400,10 @@ input:not([type='radio'], [type='checkbox']):focus, textarea:focus, select:focus
 .browser-empty strong { color: var(--text); }
 .first-run .wordmark { display: block; margin: 0 auto 8px; }
 .queue-button { align-self: center; flex: none; }
+
+/* The refresh button stays on the toolbar's line; long labels shorten instead. */
+.files-toolbar { display: flex; flex-wrap: nowrap; gap: 4px; }
+.files-toolbar .button.small { flex: 0 1 auto; min-width: 0; padding: 2px 6px; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.files-toolbar .button.small:last-child { flex: none; }
+.remote-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.status-bar .remote-on { color: var(--accent-light); }

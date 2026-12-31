@@ -1,5 +1,5 @@
 /** The Wolfras AI window. It starts the engine and the server, and stops them when it closes. */
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const { existsSync, mkdirSync, readdirSync, readFileSync, statSync } = require('node:fs');
 const { createServer } = require('node:net');
@@ -148,7 +148,8 @@ function createWindow() {
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     icon: join(__dirname, 'icon.png'),
-    webPreferences: { preload: join(__dirname, 'preload.js') },
+    // Keeps working at full speed when minimised, for remote control.
+    webPreferences: { preload: join(__dirname, 'preload.js'), backgroundThrottling: false },
   });
   window.removeMenu();
   // Links open in the computer's own browser, never inside the app.
@@ -180,6 +181,16 @@ ipcMain.handle('pick-folder', async (event) => {
   if (response !== 0) return null;
   const picked = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
   return picked.canceled ? null : picked.filePaths[0];
+});
+// While the phone may be controlling the app, the computer is asked not to sleep.
+let awake = null;
+ipcMain.handle('keep-awake', (event, on) => {
+  if (!ours(event)) return;
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!on && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
 });
 // Opens the working folder in another program. The folder is never put on a command line.
 ipcMain.handle('open-in', async (event, app, folder) => {

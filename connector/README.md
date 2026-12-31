@@ -52,3 +52,13 @@ Messages are kept in memory only and are gone when the app closes.
 - "Allow" means no question on your computer: then whoever controls your Claude account, or text that tricks Claude, can change files.
 - To cut access: switch it off in the app, or change PASSWORD or AGENT_TOKEN on the server and restart it (everyone is signed out).
 - Files Claude reads are sent to Claude, like anything you paste into a chat.
+
+## Phone remote control
+
+1. Update the server: `git pull && cd connector && sudo docker compose up -d --build`
+2. On the computer: Wolfras AI > Settings > Remote. Switch on "Phone remote control", enter the server address and computer token, Save.
+3. On the phone: open `https://your-domain/app`, sign in with the connector password, then "Add to Home screen".
+
+The computer must be on, awake, with Wolfras AI open. The phone can send and queue messages, watch and stop tasks, allow or deny questions, switch the model and read files of the chat's folder. It cannot change settings or the permission mode. Chat text passes through your server and is kept only in its memory while remote control is on.
+
+Behind your own web server instead of the included Caddy: set `TRUST_PROXY=1` only if that server adds `X-Forwarded-For`.

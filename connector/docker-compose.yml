@@ -7,6 +7,8 @@ services:
       PUBLIC_URL: https://${DOMAIN}
       PASSWORD: ${PASSWORD}
       AGENT_TOKEN: ${AGENT_TOKEN}
+      # Behind Caddy: take the caller's address from the header it adds.
+      TRUST_PROXY: '1'
   https:
     image: caddy:2-alpine
     restart: unless-stopped
