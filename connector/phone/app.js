@@ -68,6 +68,14 @@ function signOut(why = '') {
   $('shell').hidden = true;
   $('login').hidden = false;
   $('login-problem').textContent = why;
+  hideSplash();
+}
+
+function hideSplash() {
+  const el = $('splash');
+  if (!el || el.hidden) return;
+  el.classList.add('out');
+  setTimeout(() => (el.hidden = true), 260);
 }
 
 /** Waits for the computer to change something, over and over, while the app is on screen. */
@@ -143,12 +151,21 @@ function approvals() {
   );
 }
 
+function openFileFromChat(path) {
+  closeOverlays();
+  tab = 'files';
+  render();
+  void loadFile(path);
+}
+
 function chatView() {
   const open = state?.open;
   const items = (open?.items ?? []).map((m) =>
     m.kind === 'user' ? h('div', { class: 'user' }, m.text)
       : m.kind === 'text' ? h('div', { class: 'answer' }, rich(m.text))
-        : h('div', { class: m.kind === 'steps' ? 'steps-line' : 'note' }, m.text),
+        : m.kind === 'steps' && m.path
+          ? h('button', { class: 'steps-line steps-link', onclick: () => openFileFromChat(m.path) }, m.text, h('span', { class: 'steps-link-hint' }, 'Open'))
+          : h('div', { class: m.kind === 'steps' ? 'steps-line' : 'note' }, m.text),
   );
   if (!items.length) items.push(h('div', { class: 'hello' }, h('h1', null, 'Hello there'), h('p', { class: 'muted' }, state ? 'Write to the AI on your computer.' : 'Waiting for your computer…')));
   return [
@@ -241,6 +258,7 @@ const VIEWS = { chats: chatView, tasks: tasksView, files: filesView, remote: rem
 
 function render() {
   if (!token) return;
+  if (state) hideSplash();
   applyTheme();
   const view = $('view');
   const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 60;
@@ -291,12 +309,26 @@ async function openChat(id) {
   render();
   await command({ type: 'open', chat: id });
 }
+function when(ms) {
+  if (!ms) return '';
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return days < 7 ? `${days}d ago` : new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 function recent() {
   const needle = $('search').value.trim().toLowerCase();
   $('recent').replaceChildren(
     ...(state?.chats ?? [])
       .filter((c) => !needle || c.title.toLowerCase().includes(needle))
-      .map((c) => h('button', { 'aria-current': c.id === state.open?.id ? 'true' : false, onclick: () => openChat(c.id) }, `${c.running ? '● ' : ''}${c.title}`)),
+      .map((c) => h('button', { class: 'recent-row', 'aria-current': c.id === state.open?.id ? 'true' : false, onclick: () => openChat(c.id) },
+        h('span', { class: 'recent-title' }, c.running ? '● ' : '', c.title),
+        h('span', { class: 'recent-meta' }, c.running ? (c.label || 'Working…') : when(c.updatedAt)),
+      )),
   );
 }
 
@@ -350,6 +382,7 @@ function start() {
   $('shell').hidden = false;
   render();
   follow();
+  setTimeout(hideSplash, 4000);
 }
 $('login').onsubmit = async (event) => {
   event.preventDefault();
@@ -372,4 +405,7 @@ document.addEventListener('visibilitychange', () => {
 
 applyTheme();
 if (token) start();
-else $('login').hidden = false;
+else {
+  $('login').hidden = false;
+  hideSplash();
+}

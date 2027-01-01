@@ -12,6 +12,8 @@ export interface Settings {
   /** Six-digit hex, like #c6613f. */
   accent: string;
   theme: 'system' | 'light' | 'dark';
+  /** Scales the whole app's size, 0.8 to 1.6; 1 is normal. */
+  uiScale: number;
   sendOnEnter: boolean;
   showStats: boolean;
   apiKey: string;

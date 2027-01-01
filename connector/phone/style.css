@@ -21,6 +21,12 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #login { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 100%; padding: 24px; text-align: center; }
 #login input, #login button { width: 100%; max-width: 320px; }
 
+#splash { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--bg); transition: opacity .25s ease; }
+#splash img { border-radius: 22px; }
+#splash strong { font-size: 20px; letter-spacing: .2px; }
+#splash.out { opacity: 0; pointer-events: none; }
+
+
 #shell { display: flex; flex-direction: column; height: 100dvh; }
 header { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; }
 header strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -34,6 +40,8 @@ main > * { flex: none; }
 .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer pre, .card pre { white-space: pre; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; font-size: 12.5px; }
 .steps-line, .note { color: var(--muted); font-size: 13.5px; }
+.steps-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; color: var(--muted); font-size: 13.5px; padding: 2px 0; }
+.steps-link-hint { flex: none; color: var(--accent-light); font-size: 12px; font-weight: 600; }
 .working { color: var(--accent-light); font-size: 14px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; text-align: left; width: 100%; }
 .card .row, .row { display: flex; align-items: center; gap: 10px; }
@@ -64,5 +72,8 @@ nav i { position: absolute; top: 2px; right: 14px; min-width: 17px; height: 17px
 aside { position: fixed; z-index: 3; inset: 0 auto 0 0; width: min(84vw, 340px); background: var(--side); border-right: 1px solid var(--line); padding: calc(18px + env(safe-area-inset-top)) 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 #recent { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 #recent button, #sheet button { text-align: left; padding: 11px 12px; border-radius: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: none; }
+#recent button.recent-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; white-space: normal; }
+.recent-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-meta { font-size: 12px; color: var(--muted); }
 #recent button[aria-current='true'], #sheet button[aria-current='true'] { background: color-mix(in srgb, var(--accent) 26%, var(--side)); }
 #sheet { position: fixed; z-index: 3; inset: auto 0 0 0; max-height: 70dvh; overflow-y: auto; background: var(--side); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 4px; }

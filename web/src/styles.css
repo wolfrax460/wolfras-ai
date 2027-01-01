@@ -343,6 +343,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .claude-compose { display: flex; gap: 6px; align-items: flex-end; }
 .claude-compose textarea { flex: 1; min-width: 0; resize: none; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; }
 .claude-status { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.claude-dot-row { display: flex; align-items: center; gap: 8px; }
+.claude-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
+.claude-dot.on { background: var(--done); box-shadow: 0 0 0 3px color-mix(in srgb, var(--done) 25%, transparent); }
+.claude-dot.idle { background: var(--ask); }
+.claude-dot.off { background: var(--muted); opacity: 0.6; }
 
 /* Frame pieces sit on the side colour, cards on the panel colour. */
 .topbar, .rail, .sidebar, .live, .status-bar, .drawer.open { background: var(--side); }

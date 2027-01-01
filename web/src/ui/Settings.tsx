@@ -1,5 +1,5 @@
 import { ACCENTS, isHex } from '../lib/accent';
-import { Bot, Code, Database, MessageSquare, Mic, Monitor, Moon, Package, Paperclip, Search, SlidersHorizontal, Smartphone, Sun, X } from 'lucide-react';
+import { Bot, Code, Database, MessageSquare, Mic, Minus, Monitor, Moon, Package, Paperclip, Plus, Search, SlidersHorizontal, Smartphone, Sun, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { customJsonError } from '../lib/settings';
 import type { Capabilities, Settings } from '../lib/types';
@@ -26,7 +26,7 @@ export interface SettingsProps {
 export type Tab = 'General' | 'Chat' | 'Models' | 'MCP' | 'Claude' | 'Remote' | 'Voice' | 'Data' | 'Developer';
 
 const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
-  { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'accent colour color theme light dark system send message on enter show statistics speed token api key system message' },
+  { id: 'General', icon: <SlidersHorizontal size={15} />, keywords: 'accent colour color theme light dark system send message on enter show statistics speed token api key system message interface size zoom enlarge text bigger smaller' },
   { id: 'Chat', icon: <MessageSquare size={15} />, keywords: 'conversation tabs attachments parse pdf as image dpi show work in progress disable automatic scroll title llm' },
   { id: 'Models', icon: <Package size={15} />, keywords: 'offline local model turn on off memory ram external api key provider openai anthropic gemini openrouter search hugging face models names short detailed raw group by family modalities capabilities download manager' },
   { id: 'MCP', icon: <Paperclip size={15} />, keywords: 'agent web search internet browser files code mcp server url add tools browser javascript current time search chats' },
@@ -61,6 +61,8 @@ function AccentColor({ value, onChange }: { value: string; onChange: (color: str
   );
 }
 
+const clampScale = (v: number) => Math.min(1.6, Math.max(0.8, Math.round(v * 10) / 10));
+
 function General({ settings: s, update }: SettingsProps) {
   return (
     <>
@@ -74,6 +76,13 @@ function General({ settings: s, update }: SettingsProps) {
         </div>
       </Row>
       <AccentColor value={s.accent} onChange={(accent) => update({ accent })} />
+      <Row title="Interface size" help="Enlarges everything: text, buttons and panels.">
+        <div className="segmented" role="group" aria-label="Interface size">
+          <button aria-label="Smaller" title="Smaller" disabled={s.uiScale <= 0.8} onClick={() => update({ uiScale: clampScale(s.uiScale - 0.1) })}><Minus size={14} /></button>
+          <button aria-label="Reset to 100%" title="Reset" onClick={() => update({ uiScale: 1 })}>{Math.round(s.uiScale * 100)}%</button>
+          <button aria-label="Larger" title="Larger" disabled={s.uiScale >= 1.6} onClick={() => update({ uiScale: clampScale(s.uiScale + 0.1) })}><Plus size={14} /></button>
+        </div>
+      </Row>
       <Row title="Send message on Enter" help="When off, Enter adds a new line and Ctrl/Cmd + Enter sends.">
         <Toggle label="Send message on Enter" checked={s.sendOnEnter} onChange={(v) => update({ sendOnEnter: v })} />
       </Row>

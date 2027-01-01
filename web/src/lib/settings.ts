@@ -4,6 +4,7 @@ import type { McpServer, Settings } from './types';
 export const DEFAULTS: Settings = {
   theme: 'dark',
   accent: DEFAULT_ACCENT,
+  uiScale: 1,
   sendOnEnter: true,
   showStats: true,
   apiKey: '',
@@ -63,6 +64,7 @@ export function sanitizeSettings(input: unknown, base: Settings = DEFAULTS): Set
   }
   if (!isHex(out.accent as string)) out.accent = DEFAULT_ACCENT;
   out.pdfDpi = Math.min(300, Math.max(36, Math.round(out.pdfDpi as number) || 108));
+  out.uiScale = Math.min(1.6, Math.max(0.8, (out.uiScale as number) || 1));
   return out as unknown as Settings;
 }
 

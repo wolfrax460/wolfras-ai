@@ -2,7 +2,7 @@ import { StatusBar } from './ui/StatusBar';
 import { AlertTriangle, ArrowDown, KeyRound, Menu, Power, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { accentVariables } from './lib/accent';
-import { liveLabel, segmentsOf, summary } from './lib/activity';
+import { liveLabel, segmentsOf, summary, type Step } from './lib/activity';
 import * as api from './lib/api';
 import * as approval from './lib/approval';
 import { storeSettings, uid } from './lib/db';
@@ -147,6 +147,11 @@ export function App({ initial }: { initial: Settings }) {
   useEffect(() => {
     for (const [name, value] of Object.entries(accentVariables(settings.accent))) document.documentElement.style.setProperty(name, value);
   }, [settings.accent]);
+
+  useEffect(() => {
+    // zoom (not a CSS transform) keeps layout, scrollbars and click targets correct at any size.
+    (document.documentElement.style as unknown as { zoom: string }).zoom = String(settings.uiScale);
+  }, [settings.uiScale]);
 
   useEffect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -353,13 +358,26 @@ export function App({ initial }: { initial: Settings }) {
     () => {
       const open = chat.current;
       const mineRunning = running.some((r) => r.id === open?.id);
-      const items: { kind: string; text: string }[] = [];
+      const items: { kind: string; text: string; path?: string }[] = [];
       let replies: typeof chat.visible = [];
+      // A path to open on the phone, when a segment touched exactly one file.
+      const pathOf = (stepsList: Step[]) => {
+        const paths = new Set<string>();
+        for (const s of stepsList) {
+          if (s.kind !== 'tool' || !['read_file', 'write_file', 'edit_file'].includes(s.name)) continue;
+          try {
+            const p = (JSON.parse(s.args) as { path?: unknown }).path;
+            if (typeof p === 'string' && p) paths.add(p);
+          } catch { /* not JSON: no path to offer */ }
+        }
+        return paths.size === 1 ? [...paths][0] : undefined;
+      };
       const flush = () => {
         for (const part of segmentsOf(replies)) {
           // While it runs, a step with no result yet is not one that failed.
-          const text = part.kind === 'steps' ? summary(part.steps.filter((x) => !mineRunning || x.kind !== 'tool' || x.result !== undefined)) : short(part.text);
-          if (text) items.push({ kind: part.kind, text });
+          const shownSteps = part.kind === 'steps' ? part.steps.filter((x) => !mineRunning || x.kind !== 'tool' || x.result !== undefined) : [];
+          const text = part.kind === 'steps' ? summary(shownSteps) : short(part.text);
+          if (text) items.push({ kind: part.kind, text, path: part.kind === 'steps' ? pathOf(shownSteps) : undefined });
         }
         replies = [];
       };
@@ -376,7 +394,7 @@ export function App({ initial }: { initial: Settings }) {
         accent: accentVariables(settings.accent),
         chats: chat.conversations.slice(0, 40).map((c) => {
           const live = running.find((r) => r.id === c.id);
-          return { id: c.id, title: c.title, running: !!live, label: live?.status ?? '', done: live?.steps?.done ?? 0, total: live?.steps?.total ?? 0 };
+          return { id: c.id, title: c.title, running: !!live, label: live?.status ?? '', done: live?.steps?.done ?? 0, total: live?.steps?.total ?? 0, updatedAt: c.updatedAt };
         }),
         open: {
           id: open?.id ?? null,

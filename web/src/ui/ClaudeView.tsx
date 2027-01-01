@@ -85,7 +85,10 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
   return (
     <div className="claude-view">
       <div className="claude-status">
-        <span role="status">{!view.settings.enabled ? 'Claude is not connected to this computer.' : view.listening ? `${view.status} · Claude is listening` : view.status}</span>
+        <span role="status" className="claude-dot-row">
+          <span className={`claude-dot ${view.settings.enabled && view.listening ? 'on' : view.settings.enabled ? 'idle' : 'off'}`} aria-hidden="true" />
+          {!view.settings.enabled ? 'Claude is not connected to this computer.' : view.listening ? `${view.status} · Claude is listening` : view.status}
+        </span>
         <button className="button small" onClick={onSettings}>Set up</button>
       </div>
       <div className="claude-timeline">
