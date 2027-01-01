@@ -128,6 +128,9 @@ console.log('ok  Claude writes a file only after Allow on the computer');
 const command = await claude('run_command', { folder: project, command: process.platform === 'win32' ? 'type made-by-claude.txt' : 'cat made-by-claude.txt', shell: process.platform === 'win32' ? 'cmd' : 'linux' });
 assert.match(command.content[0]!.text, /written by claude/);
 await page.getByRole('tab', { name: 'Claude' }).click();
+// Same as the main chat: a run of work shows a summary and opens on click, newest one first.
+await page.locator('.claude-view .activity', { hasText: 'wrote a file' }).waitFor();
+await page.locator('.claude-view .activity > button').first().click();
 await page.locator('.claude-view').getByText('made-by-claude.txt').first().waitFor();
 await page.locator('.claude-view pre', { hasText: 'written by claude' }).waitFor();
 console.log('ok  the Claude tab shows the file and the command output');

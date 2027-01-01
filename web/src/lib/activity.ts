@@ -3,7 +3,7 @@ import type { Message } from './types';
 
 export type Step =
   | { kind: 'thought'; id: string; text: string; ms?: number }
-  | { kind: 'tool'; id: string; name: string; args: string; result?: string };
+  | { kind: 'tool'; id: string; name: string; args: string; result?: string; diff?: { before: string; after: string } };
 
 export type Segment = { kind: 'steps'; id: string; steps: Step[] } | { kind: 'text'; id: string; text: string } | { kind: 'note'; id: string; text: string };
 

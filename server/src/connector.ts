@@ -89,15 +89,42 @@ const inside = (parent: string, child: string) => {
 
 export function createConnector(config: Config, approve: Approve | null = desktopApprove(), waitSeconds = WAIT_SECONDS) {
   const file = join(config.dataDir, 'connector.json');
+  const historyFile = join(config.dataDir, 'connector-history.json');
   let settings: ConnectorSettings = { ...EMPTY };
   try {
     settings = { ...EMPTY, ...JSON.parse(readFileSync(file, 'utf8')) };
   } catch {
     // Not set up yet.
   }
+  let count = 0;
   const activity: Activity[] = [];
-  // Held in memory only: messages are never written to disk.
+  // Kept across restarts, so the Claude tab still shows what it worked on before. Local file only,
+  // never sent anywhere else, and capped the same way the in-memory lists are.
   const messages: Message[] = [];
+  try {
+    const saved = JSON.parse(readFileSync(historyFile, 'utf8')) as { activity?: Activity[]; messages?: Message[]; count?: number };
+    if (Array.isArray(saved.activity)) activity.push(...saved.activity);
+    if (Array.isArray(saved.messages)) messages.push(...saved.messages);
+    count = typeof saved.count === 'number' ? saved.count : 0;
+    // A run still "working" when the app last closed never finished; say so rather than leave it stuck.
+    for (const entry of activity) if (entry.state === 'working' || entry.state === 'waiting for you') entry.state = 'failed', entry.result = 'Wolfras AI was closed before this finished.';
+  } catch {
+    // Nothing saved yet.
+  }
+  let historyTimer: ReturnType<typeof setTimeout> | null = null;
+  function persistHistory(): void {
+    // Coalesces bursts (e.g. several activity updates in a row) into one write.
+    if (historyTimer) return;
+    historyTimer = setTimeout(() => {
+      historyTimer = null;
+      try {
+        mkdirSync(config.dataDir, { recursive: true });
+        writeFileSync(historyFile, JSON.stringify({ activity, messages, count }), { mode: 0o600 });
+      } catch {
+        // Not fatal: the Claude tab still works, it just won't survive a restart this time.
+      }
+    }, 200);
+  }
   let wake: (() => void) | null = null;
   let waitedAt = 0;
 
@@ -105,6 +132,7 @@ export function createConnector(config: Config, approve: Approve | null = deskto
   function unread(): string {
     const fresh = messages.filter((m) => m.from === 'you' && !m.read);
     for (const m of fresh) m.read = true;
+    if (fresh.length) persistHistory();
     return fresh.map((m) => m.text).join('\n\n');
   }
 
@@ -134,8 +162,8 @@ export function createConnector(config: Config, approve: Approve | null = deskto
   const keep = <T>(list: T[], item: T) => {
     list.push(item);
     if (list.length > 50) list.shift();
+    persistHistory();
   };
-  let count = 0;
 
   // --- the phone ---
   const fromPhone: { id: string; command: Record<string, unknown> }[] = [];
@@ -303,12 +331,14 @@ export function createConnector(config: Config, approve: Approve | null = deskto
       const text = await perform(name, args, entry);
       entry.state = 'done';
       entry.result = text.slice(0, SHOWN);
+      persistHistory();
       return { ok: true, text, messages: unread() };
     } catch (error) {
       const text = (error as Error).message;
       entry.state = 'failed';
       entry.result = text.slice(0, SHOWN);
       delete entry.change;
+      persistHistory();
       return { ok: false, text, messages: unread() };
     }
   }

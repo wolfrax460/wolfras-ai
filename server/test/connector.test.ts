@@ -231,3 +231,45 @@ describe("the owner's own app", () => {
     expect(loadConfig(env).rateLimitPerMinute).toBe(60);
   });
 });
+
+describe('the Claude tab across restarts', () => {
+  const base2 = mkdtempSync(join(tmpdir(), 'wai-conn-history-'));
+  const app2 = join(base2, 'app');
+  const shared2 = join(base2, 'project');
+  mkdirSync(app2);
+  mkdirSync(shared2);
+  const config = { ...loadConfig(), rootDir: app2, dataDir: join(app2, 'data'), workspaceDir: join(app2, 'data', 'workspace'), commandTimeoutSeconds: 20 };
+
+  it('still shows what Claude worked on, after the app is closed and opened again', async () => {
+    const c1 = createConnector(config, async () => true, 3);
+    c1.save({ enabled: true, url: 'http://localhost:1', token: 'x'.repeat(64), folders: [shared2], writes: 'allow', commands: 'allow' });
+    await c1.execute('list_files', { folder: shared2 });
+    c1.send('hello claude');
+    await c1.execute('reply_to_user', { text: 'hi there' });
+    c1.stop();
+    // The write to disk is debounced; give it a moment to land.
+    await new Promise((r) => setTimeout(r, 300));
+
+    const c2 = createConnector(config, async () => true, 3);
+    const view = c2.view();
+    c2.stop();
+    expect(view.activity.some((a) => a.tool === 'list_files' && a.state === 'done')).toBe(true);
+    expect(view.messages.some((m) => m.from === 'you' && m.text === 'hello claude')).toBe(true);
+    expect(view.messages.some((m) => m.from === 'claude' && m.text === 'hi there')).toBe(true);
+  });
+
+  it('marks work that was still running when the app closed as not finished', () => {
+    const base3 = mkdtempSync(join(tmpdir(), 'wai-conn-history-'));
+    const dataDir = join(base3, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(
+      join(dataDir, 'connector-history.json'),
+      JSON.stringify({ count: 1, activity: [{ id: 1, time: Date.now(), tool: 'run_command', folder: shared2, detail: 'a long build', state: 'working', result: '' }], messages: [] }),
+    );
+    const c3 = createConnector({ ...loadConfig(), rootDir: base3, dataDir, workspaceDir: join(dataDir, 'workspace'), commandTimeoutSeconds: 20 }, async () => true, 3);
+    const view = c3.view();
+    c3.stop();
+    expect(view.activity[0]!.state).toBe('failed');
+    expect(view.activity[0]!.result).toContain('closed before this finished');
+  });
+});

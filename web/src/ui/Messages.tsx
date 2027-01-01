@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy, FileText, Pencil, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { duration, liveLabel, segmentsOf, summary, type Step } from '../lib/activity';
+import { diff as diffLines } from '../lib/diff';
 import { siblingsOf } from '../lib/tree';
 import type { Attachment, Message } from '../lib/types';
 import type { Chat } from '../lib/useChat';
@@ -20,7 +21,7 @@ function Elapsed({ since }: { since: number }) {
  * One line for a run of work. While live it shows the current step; afterwards a summary.
  * It follows "show work in progress" until the user opens or closes it by hand.
  */
-function Activity(props: { steps: Step[]; live?: { label: string; since: number }; showWork: boolean }) {
+export function Activity(props: { steps: Step[]; live?: { label: string; since: number }; showWork: boolean }) {
   const { steps, live } = props;
   const [choice, setChoice] = useState<boolean | null>(null);
   const open = steps.length > 0 && (choice ?? (!!live && props.showWork));
@@ -41,7 +42,15 @@ function Activity(props: { steps: Step[]; live?: { label: string; since: number 
               <div key={step.id}>
                 <strong>{step.name}</strong>
                 <pre>{step.args || '{}'}</pre>
-                {step.result !== undefined && <pre>{step.result}</pre>}
+                {step.diff ? (
+                  <div className="diff">
+                    {diffLines(step.diff.before, step.diff.after).map((l, n) => (
+                      <div key={n} className={l.kind === '+' ? 'added' : l.kind === '-' ? 'removed' : ''}>{l.kind === '…' ? '⋯' : `${l.kind} ${l.text}`}</div>
+                    ))}
+                  </div>
+                ) : (
+                  step.result !== undefined && <pre>{step.result}</pre>
+                )}
               </div>
             ),
           )}
