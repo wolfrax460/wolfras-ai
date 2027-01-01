@@ -185,6 +185,7 @@ export function createAgent(config: Config) {
     browserView: () => browser.view(),
     browserInput: (action: BrowserInput) => browser.input(action),
     chooseBrowser: (choice: BrowserChoice) => browser.choose(choice),
+    browserExport: () => browser.exportData(),
     shells: () => shell.targets(),
     terminal: (target: unknown, command: string, from: string, root: boolean, onData: (text: string) => void, signal: AbortSignal) =>
       shell.terminal(shell.choose(target), command, from, root, onData, signal),

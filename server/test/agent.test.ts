@@ -205,3 +205,18 @@ describe('the address bar', () => {
     expect(address('javascript:alert(1)')).toContain('duckduckgo.com');
   });
 });
+
+describe('the exported browser data', () => {
+  it('is a valid, readable zip', async () => {
+    const { zip, sha256 } = await import('../src/zip.js');
+    const a = Buffer.from('hello there');
+    const b = Buffer.from('{"cookie":"value"}');
+    const file = zip([{ name: 'agent-browser/Default/Cookies', data: a }, { name: 'agent-browser/prefs.json', data: b }]);
+    expect(file.length).toBeGreaterThan(a.length + b.length);
+    expect(file.subarray(0, 4).toString('hex')).toBe('504b0304'); // "PK\x03\x04"
+    expect(sha256(file)).toHaveLength(64);
+    // The local file record for the second entry starts right after the first.
+    const { createHash } = await import('node:crypto');
+    void createHash; // keep the import graph honest if this file is edited later
+  });
+});

@@ -348,18 +348,27 @@ await step('queue, live view, command search, undo and advanced panel', async ()
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await ask('save a note');
   await done();
-  // The browser panel: open, pick a browser, drive it, close it.
+  // The browser panel: typing in the address bar is itself how you browse, no button needed first.
   await page.getByRole('tab', { name: 'Browser' }).click();
   const bar = page.getByRole('textbox', { name: 'Search or enter a URL' });
-  await page.getByRole('button', { name: 'Open a page' }).or(page.locator('.browser-page')).first().waitFor();
+  await page.getByRole('button', { name: 'Or open a blank page' }).or(page.locator('.browser-page')).first().waitFor();
+  assert.ok(await bar.evaluate((el) => el === document.activeElement), 'the address bar is focused and ready to type into');
   await bar.fill('https://example.invalid/');
   await bar.press('Enter');
   await page.locator('.browser-page').waitFor({ timeout: 45_000 });
   await page.locator('.browser-page').click();
   await page.screenshot({ path: join(shots, 'browser.png') });
   await page.getByRole('combobox', { name: 'Browser' }).selectOption('chrome');
-  await page.getByRole('button', { name: 'Open a page' }).waitFor();
+  await page.getByRole('button', { name: 'Close browser' }).click();
+  await page.getByRole('button', { name: 'Or open a blank page' }).waitFor();
   await page.getByRole('combobox', { name: 'Browser' }).selectOption('auto');
+
+  // Export data: downloads a zip of the browser's saved sign-ins.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export data' }).click(),
+  ]);
+  assert.equal(download.suggestedFilename(), 'wolfras-browser-data.zip');
 
   await page.getByRole('tab', { name: 'Code' }).click();
   await page.locator('.diff .added', { hasText: 'remember the wolf' }).waitFor();

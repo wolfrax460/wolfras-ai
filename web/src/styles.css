@@ -392,6 +392,7 @@ input:not([type='radio'], [type='checkbox']):focus, textarea:focus, select:focus
 .browser-bar button:disabled { opacity: 0.35; }
 .browser-bar input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--text); }
 .browser-bar input:focus { border-color: var(--accent); outline: none; }
+.browser-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
 .browser-pick { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
 .browser-pick select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
 .browser-page { width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }

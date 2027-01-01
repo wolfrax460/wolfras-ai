@@ -1,5 +1,5 @@
 /** A separate browser the agent drives: its own empty profile, never the user's logins. */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { startProxy } from './proxy.js';
@@ -163,6 +163,31 @@ export class AgentBrowser {
     else if (action.type === 'scroll') await page.mouse.wheel(0, action.dy);
     else if (action.type === 'key') await page.keyboard.press(action.key);
     else if (action.type === 'text') await page.keyboard.insertText(action.text);
+  }
+
+  /** Closes the browser (so its files are not mid-write) and zips its saved sign-ins. */
+  async exportData(): Promise<Buffer> {
+    await this.close();
+    const { zip } = await import('../zip.js');
+    const entries: { name: string; data: Buffer }[] = [];
+    const walk = (dir: string, prefix: string) => {
+      let names: string[];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        // Chromium's own lock files would only confuse a restore; everything else is kept.
+        if (/^(lockfile|SingletonLock|SingletonSocket|SingletonCookie)$/.test(name)) continue;
+        const path = join(dir, name);
+        const info = statSync(path);
+        if (info.isDirectory()) walk(path, `${prefix}${name}/`);
+        else if (info.isFile() && info.size < 64 * 1024 * 1024) entries.push({ name: `${prefix}${name}`, data: readFileSync(path) });
+      }
+    };
+    for (const folder of ['agent-browser', 'agent-browser-chrome']) walk(join(this.options.dataDir, folder), `${folder}/`);
+    return zip(entries);
   }
 
   async close(): Promise<void> {

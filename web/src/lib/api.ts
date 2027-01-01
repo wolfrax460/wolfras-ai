@@ -113,6 +113,7 @@ export interface BrowserView {
 }
 export const browserView = (key: string) => json<BrowserView>('/api/browser', key);
 export const browserInput = (key: string, action: object) => json<BrowserView>('/api/browser', key, { method: 'POST', json: action });
+export const browserExport = (key: string) => send('/api/browser/export', key).then((res) => res.blob());
 export type Permission = 'off' | 'ask' | 'allow';
 export interface ConnectorView {
   settings: { enabled: boolean; url: string; token: string; hasToken: boolean; folders: string[]; writes: Permission; commands: Permission; remote: boolean };

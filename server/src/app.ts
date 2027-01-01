@@ -464,6 +464,11 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     );
     /** The Browser panel: the AI's own browser, which the owner can also drive. */
     app.get('/api/browser', { onRequest: adminOnly }, async () => agent.browserView());
+    app.get('/api/browser/export', { onRequest: adminOnly }, async (_req, reply) => {
+      const data = await agent.browserExport();
+      reply.header('content-type', 'application/zip').header('content-disposition', 'attachment; filename="wolfras-browser-data.zip"');
+      return data;
+    });
     app.post<{ Body: Record<string, unknown> }>('/api/browser', { onRequest: adminOnly }, async (req, reply) => {
       const { type, url, x, y, dy, key, text, choice } = req.body ?? {};
       const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value);

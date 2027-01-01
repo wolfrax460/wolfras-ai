@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { BadRequest } from './chat.js';
 import { assertAllowedUrl, safeFetch } from './safefetch.js';
@@ -11,16 +12,36 @@ export interface McpTarget {
 /** Tests swap this to reach a local server; the app always uses the guarded pair. */
 export const network = { check: assertAllowedUrl, fetch: safeFetch };
 
+/** A server that only speaks the older HTTP+SSE transport answers a Streamable HTTP request with 404 or 405. */
+function looksLikeWrongTransport(error: unknown): boolean {
+  const code = (error as { code?: unknown })?.code;
+  if (code === 404 || code === 405) return true;
+  const message = String((error as Error)?.message ?? '');
+  return /404|405|not found/i.test(message);
+}
+
 async function withClient<T>(target: McpTarget, run: (client: Client) => Promise<T>): Promise<T> {
   const url = network.check(target.url);
-  const transport = new StreamableHTTPClientTransport(url, {
-    fetch: network.fetch,
-    requestInit: target.token ? { headers: { authorization: `Bearer ${target.token}` } } : undefined,
-  });
+  const requestInit = target.token ? { headers: { authorization: `Bearer ${target.token}` } } : undefined;
   const client = new Client({ name: 'wolfras-ai', version: '1.0.0' });
+  const streamable = new StreamableHTTPClientTransport(url, { fetch: network.fetch, requestInit });
   try {
-    await client.connect(transport, { timeout: 20_000 });
+    await client.connect(streamable, { timeout: 20_000 });
     return await run(client);
+  } catch (error) {
+    if (!looksLikeWrongTransport(error)) throw error;
+    // Many MCP servers (FastMCP, older Python SDKs) still only serve the
+    // original HTTP+SSE transport. Streamable HTTP is tried first because
+    // it is the current standard; this is the one automatic retry.
+    await client.close().catch(() => {});
+    const sse = new Client({ name: 'wolfras-ai', version: '1.0.0' });
+    const transport = new SSEClientTransport(url, { eventSourceInit: { fetch: network.fetch }, requestInit, fetch: network.fetch });
+    await sse.connect(transport, { timeout: 20_000 });
+    try {
+      return await run(sse);
+    } finally {
+      await sse.close().catch(() => {});
+    }
   } finally {
     await client.close().catch(() => {});
   }
