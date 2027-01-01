@@ -336,12 +336,14 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   /** Says why, from the kind of failure only: the server's own words are not repeated. */
   function mcpProblem(error: unknown): string {
     const { code, name } = error as { code?: unknown; name?: string };
+    if (code === 'ENOENT') return 'That command was not found. Check the spelling and that it is on the PATH, or give its full path.';
+    if (code === 'EACCES') return 'That command is not allowed to run (permission denied).';
     if (name === 'UnauthorizedError' || code === 401 || code === 403)
       return `That MCP server refused the sign-in (${typeof code === 'number' ? code : 401}). Put its token in Settings > MCP. Servers that only offer a browser sign-in (OAuth) are not supported yet.`;
     if (code === 404 || code === 405) return `That MCP server answered ${code}. Check the address: it often ends in /mcp.`;
     if (code === 429) return 'That MCP server says there were too many requests. Wait a minute.';
     if (typeof code === 'number' && code >= 500) return `That MCP server has a problem of its own (${code}).`;
-    return 'Could not talk to that MCP server. It must be reachable on the internet and support Streamable HTTP.';
+    return 'Could not talk to that MCP server. A remote one must be reachable on the internet and support Streamable HTTP; a local command must start and speak MCP on stdio.';
   }
   async function mcpAction(reply: FastifyReply, action: () => Promise<unknown>) {
     try {
@@ -355,12 +357,12 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   }
 
   app.post('/api/mcp/tools', { onRequest: authenticate }, async (req, reply) =>
-    mcpAction(reply, async () => ({ tools: await listTools(readTarget(req.body)) })),
+    mcpAction(reply, async () => ({ tools: await listTools(readTarget(req.body, req.key?.admin === true)) })),
   );
 
   app.post('/api/mcp/call', { onRequest: authenticate }, async (req, reply) =>
     mcpAction(reply, async () => {
-      const target = readTarget(req.body);
+      const target = readTarget(req.body, req.key?.admin === true);
       const { name, arguments: args } = req.body as { name?: unknown; arguments?: unknown };
       if (typeof name !== 'string') throw new BadRequest('"name" is required');
       return callTool(target, name, typeof args === 'object' && args ? (args as Record<string, unknown>) : {});

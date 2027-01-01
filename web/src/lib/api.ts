@@ -50,12 +50,14 @@ export interface RemoteTool {
   description: string;
   inputSchema: object;
 }
-export const mcpTools = (key: string, server: { url: string; token: string }) =>
-  json<{ tools: RemoteTool[] }>('/api/mcp/tools', key, { method: 'POST', json: { url: server.url, token: server.token } });
-export const mcpCall = (key: string, server: { url: string; token: string }, name: string, args: unknown, signal?: AbortSignal) =>
+type McpHandle = { url: string; token: string; command?: string; args?: string[] };
+const mcpBody = (server: McpHandle) => (server.command ? { command: server.command, args: server.args ?? [] } : { url: server.url, token: server.token });
+export const mcpTools = (key: string, server: McpHandle) =>
+  json<{ tools: RemoteTool[] }>('/api/mcp/tools', key, { method: 'POST', json: mcpBody(server) });
+export const mcpCall = (key: string, server: McpHandle, name: string, args: unknown, signal?: AbortSignal) =>
   json<{ text: string; isError: boolean }>('/api/mcp/call', key, {
     method: 'POST',
-    json: { url: server.url, token: server.token, name, arguments: args },
+    json: { ...mcpBody(server), name, arguments: args },
     signal,
   });
 

@@ -3,8 +3,12 @@ export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'max';
 export interface McpServer {
   id: string;
   name: string;
+  /** Empty when this server runs as a local command instead. */
   url: string;
   token: string;
+  /** A local command this runs instead of reaching a URL. Admin only: it runs on this computer. */
+  command?: string;
+  args?: string[];
   enabled: boolean;
 }
 

@@ -45,7 +45,10 @@ const CHOICES: Partial<Record<keyof Settings, string[]>> = {
 
 const isServer = (s: unknown): s is McpServer => {
   const v = s as McpServer;
-  return !!v && [v.id, v.name, v.url, v.token].every((x) => typeof x === 'string') && typeof v.enabled === 'boolean';
+  if (!v || ![v.id, v.name, v.url, v.token].every((x) => typeof x === 'string') || typeof v.enabled !== 'boolean') return false;
+  if (v.command !== undefined && typeof v.command !== 'string') return false;
+  if (v.args !== undefined && !(Array.isArray(v.args) && v.args.every((a) => typeof a === 'string'))) return false;
+  return true;
 };
 
 /** Keeps only known settings of the right type, so stored or imported data cannot break the app. */
