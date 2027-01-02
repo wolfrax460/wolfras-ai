@@ -72,7 +72,7 @@ function FolderButton({ apiKey, folder, onFolder }: { apiKey: string; folder: st
     </button>
       {open && createPortal(
         <div className="backdrop" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
-          <div className="folder-box" role="dialog" aria-label="Wolfras AI">
+          <div className="folder-box popover-anchor" role="dialog" aria-label="Wolfras AI">
             <strong>Wolfras AI</strong>
             <p className="help">Which folder should the AI work in?</p>
             {[...new Set([folder, ...recent()].filter(Boolean))].slice(0, 5).map((f) => (

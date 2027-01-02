@@ -404,7 +404,8 @@ await step('an API key can be added from the model picker', async () => {
   await dialog.locator('.model', { hasText: 'mine' }).waitFor();
   await page.screenshot({ path: join(shots, 'api-key.png') });
   await close();
-  await page.getByRole('combobox', { name: 'Model' }).locator('option', { hasText: 'tiny-model' }).waitFor({ state: 'attached' });
+  // The option now shows a friendly label ("Tiny Model (Mine)"), so match it by value, not text.
+  await page.getByRole('combobox', { name: 'Model' }).locator('option[value="mine::tiny-model"]').waitFor({ state: 'attached' });
 });
 
 await step('rename, search, export and delete conversations', async () => {
