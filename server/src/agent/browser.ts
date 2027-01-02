@@ -1,7 +1,8 @@
-/** A separate browser the agent drives: its own empty profile, never the user's logins. */
+/** The browser the agent drives. By default a separate one with its own empty profile; "My browser" is the owner's, through an extension. */
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { MyBrowser } from './mybrowser.js';
 import { startProxy } from './proxy.js';
 import { ToolError } from './workspace.js';
 
@@ -10,13 +11,15 @@ export interface BrowserOptions {
   headless: boolean;
   /** Empty: use the installed Edge, then Chrome. */
   executable: string;
+  /** Where the "My browser" extension is, to show in the setup steps. */
+  extensionDir?: string;
 }
 
-export type BrowserChoice = 'auto' | 'edge' | 'chrome';
+export type BrowserChoice = 'auto' | 'edge' | 'chrome' | 'mine';
 /** What the owner does in the Browser panel. */
 export type BrowserInput =
   | { type: 'go'; url: string }
-  | { type: 'back' | 'forward' | 'reload' | 'close' | 'clear' | 'pause' | 'resume' }
+  | { type: 'back' | 'forward' | 'reload' | 'close' | 'clear' | 'pause' | 'resume' | 'pair' | 'stop' | 'unpair' }
   | { type: 'click'; x: number; y: number }
   | { type: 'scroll'; dy: number }
   | { type: 'key'; key: string }
@@ -41,12 +44,16 @@ export class AgentBrowser {
   private lastByAi = 0;
   private history: { url: string; title: string }[] = [];
 
-  constructor(private readonly options: BrowserOptions) {}
+  readonly mine: MyBrowser;
+
+  constructor(private readonly options: BrowserOptions) {
+    this.mine = new MyBrowser(options.dataDir, () => this.choice() === 'mine', options.extensionDir);
+  }
 
   choice(): BrowserChoice {
     try {
       const saved = (JSON.parse(readFileSync(join(this.options.dataDir, 'browser.json'), 'utf8')) as { choice?: unknown }).choice;
-      return saved === 'edge' || saved === 'chrome' ? saved : 'auto';
+      return saved === 'edge' || saved === 'chrome' || saved === 'mine' ? saved : 'auto';
     } catch {
       return 'auto';
     }
@@ -55,6 +62,7 @@ export class AgentBrowser {
   /** Each browser keeps its own sign-ins, so switching never mixes two profiles. */
   async choose(choice: BrowserChoice): Promise<void> {
     if (choice === this.choice()) return;
+    this.mine.stop();
     await this.close();
     mkdirSync(this.options.dataDir, { recursive: true });
     writeFileSync(join(this.options.dataDir, 'browser.json'), JSON.stringify({ choice }));
@@ -101,6 +109,7 @@ export class AgentBrowser {
 
   /** The page's text plus a numbered list of what can be clicked or typed into. */
   async read(): Promise<string> {
+    if (this.choice() === 'mine') return this.mine.read();
     const page = await this.page();
     await page.waitForLoadState('domcontentloaded');
     // A string, so the server's compiler does not need browser types.
@@ -124,10 +133,17 @@ export class AgentBrowser {
     this.working++;
     try {
       const result = await action();
-      const page = (await this.context)?.pages().at(-1);
-      const url = page?.url();
-      if (page && url && url !== 'about:blank' && this.history[0]?.url !== url) {
-        this.history = [{ url, title: await page.title().catch(() => '') }, ...this.history].slice(0, 20);
+      let seen: { url: string; title: string } | null = null;
+      if (this.choice() === 'mine') {
+        // The answer starts with the title and the address.
+        const [title = '', url = ''] = result.split('\n');
+        seen = { url, title };
+      } else {
+        const page = (await this.context)?.pages().at(-1);
+        if (page) seen = { url: page.url(), title: await page.title().catch(() => '') };
+      }
+      if (seen?.url && seen.url !== 'about:blank' && this.history[0]?.url !== seen.url) {
+        this.history = [seen, ...this.history].slice(0, 20);
       }
       return result;
     } finally {
@@ -138,6 +154,7 @@ export class AgentBrowser {
 
   async open(url: string): Promise<string> {
     if (!/^https?:\/\//i.test(url)) throw new ToolError('Only http and https URLs can be opened');
+    if (this.choice() === 'mine') return this.mine.open(url);
     const page = await this.page();
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     return this.read();
@@ -150,12 +167,14 @@ export class AgentBrowser {
   }
 
   async click(ref: number): Promise<string> {
+    if (this.choice() === 'mine') return this.mine.click(ref);
     await (await this.element(ref)).click({ timeout: 8000 });
     await (await this.page()).waitForTimeout(700);
     return this.read();
   }
 
   async type(ref: number, text: string, submit: boolean): Promise<string> {
+    if (this.choice() === 'mine') return this.mine.type(ref, text, submit);
     const target = await this.element(ref);
     await target.fill(text, { timeout: 8000 });
     if (submit) await target.press('Enter');
@@ -167,6 +186,8 @@ export class AgentBrowser {
   async view() {
     const choice = this.choice();
     const ai = { paused: this.paused, active: this.working > 0 || Date.now() - this.lastByAi < 8000, history: this.history };
+    // No picture of the owner's own tab: they can see it themselves.
+    if (choice === 'mine') return { open: false as const, choice, ...ai, mine: this.mine.status() };
     const context = await this.context?.catch(() => null);
     const page = context?.pages().at(-1);
     if (!page) return { open: false as const, choice, ...ai };
@@ -177,11 +198,15 @@ export class AgentBrowser {
 
   async input(action: BrowserInput): Promise<void> {
     if (action.type === 'close') return this.close();
+    if (action.type === 'pair') return this.mine.newCode();
+    if (action.type === 'stop') return this.mine.stop();
+    if (action.type === 'unpair') return this.mine.unpair();
     if (action.type === 'pause' || action.type === 'resume') {
       this.paused = action.type === 'pause';
       return;
     }
     if (action.type === 'clear') return this.clearData();
+    if (this.choice() === 'mine') throw new ToolError('Use your own browser tab for that.');
     const page = await this.page();
     const wait = { waitUntil: 'domcontentloaded' as const, timeout: 30_000 };
     if (action.type === 'go') await page.goto(address(action.url), wait);

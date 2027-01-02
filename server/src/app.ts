@@ -76,6 +76,11 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   const providers = new ProviderStore(config.dataDir);
   const agent = createAgent(config);
   app.addHook('onClose', () => agent.close());
+  // The extension's socket for "My browser". Open sockets would keep the server from closing.
+  if (config.agentEnabled) {
+    agent.attachBrowser(app.server);
+    app.addHook('preClose', async () => agent.detachBrowser());
+  }
   const connector = createConnector(config);
   connector.start();
   app.addHook('onClose', () => connector.stop());
@@ -491,11 +496,11 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
       const word = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 4000;
       const valid =
-        type === 'back' || type === 'forward' || type === 'reload' || type === 'close' || type === 'clear' || type === 'pause' || type === 'resume' ||
+        type === 'back' || type === 'forward' || type === 'reload' || type === 'close' || type === 'clear' || type === 'pause' || type === 'resume' || type === 'pair' || type === 'stop' || type === 'unpair' ||
         (type === 'go' && word(url)) || (type === 'click' && number(x) && number(y)) ||
         (type === 'scroll' && number(dy)) || (type === 'key' && word(key)) || (type === 'text' && word(text));
       try {
-        if (type === 'use' && (choice === 'auto' || choice === 'edge' || choice === 'chrome')) await agent.chooseBrowser(choice);
+        if (type === 'use' && (choice === 'auto' || choice === 'edge' || choice === 'chrome' || choice === 'mine')) await agent.chooseBrowser(choice);
         else if (valid) await agent.browserInput(req.body as unknown as BrowserInput);
         else throw new BadRequest('Unknown browser action');
       } catch (error) {

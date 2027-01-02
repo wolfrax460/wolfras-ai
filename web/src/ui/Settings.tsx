@@ -150,6 +150,36 @@ function ChatTab({ settings: s, update }: SettingsProps) {
   );
 }
 
+/** Which speech-to-text model the desktop app runs. */
+function VoiceModel() {
+  const [list, setList] = useState<{ names: string[]; current: string } | null>(null);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    void window.wolfrasDesktop?.voiceModels().then(setList);
+  }, []);
+  if (!list) return null;
+  const label = (file: string) => file.split(/[\\/]/).pop()!.replace(/^ggml-|\.bin$/gi, '');
+  return (
+    <label className="voice-model">
+      Transcription model
+      <select
+        value={list.current}
+        onChange={(e) => {
+          const current = e.target.value;
+          setNote('Restarting the speech engine…');
+          void window.wolfrasDesktop!.setVoiceModel(current).then((done) => {
+            if (done) setList({ ...list, current });
+            setNote(done ? 'Changed. Give it a few seconds before you speak.' : 'That model could not be used.');
+          });
+        }}
+      >
+        {list.names.map((n) => <option key={n} value={n}>{label(n)}</option>)}
+      </select>
+      <span className="help" role="status">{note || 'Smaller models are faster and make more mistakes.'}</span>
+    </label>
+  );
+}
+
 function VoiceTab({ settings: s, update, caps, voice }: SettingsProps) {
   const toggles = [
     ['voiceTyping', 'Voice typing', 'Click the mic to speak; what you say is written into the message box for you to check before sending.', !voice],
@@ -161,6 +191,7 @@ function VoiceTab({ settings: s, update, caps, voice }: SettingsProps) {
   ] as const;
   return (
     <>
+      <VoiceModel />
       <div className="row-title">Voice typing</div>
       <p className="help">
         Needs a speech-to-text engine on this computer (a whisper.cpp build, same as the local model).

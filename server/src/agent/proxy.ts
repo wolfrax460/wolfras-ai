@@ -9,7 +9,7 @@ import { isPublicAddress } from '../safefetch.js';
 
 export const rules = { allow: isPublicAddress };
 
-async function resolveAllowed(host: string): Promise<string> {
+export async function resolveAllowed(host: string): Promise<string> {
   const name = host.replace(/^\[|\]$/g, '');
   const addresses = isIP(name) ? [{ address: name }] : await lookup(name, { all: true });
   if (!addresses.length || !addresses.every((a) => rules.allow(a.address))) throw new Error('blocked');

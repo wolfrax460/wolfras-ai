@@ -1,4 +1,6 @@
 /** The agent's tools: what the model is told, what needs the user's approval, and what runs. */
+import type { Server } from 'node:http';
+import { join } from 'node:path';
 import { AgentBrowser, type BrowserChoice, type BrowserInput } from './browser.js';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { sep } from 'node:path';
@@ -38,7 +40,7 @@ export function createAgent(config: Config) {
   });
   /** Changing the user's own folder needs a yes; the agent's scratch folder does not. */
   const inUserFolder = () => folder.userOwned();
-  const browser = new AgentBrowser({ dataDir: config.dataDir, headless: config.browserHeadless, executable: config.browserPath });
+  const browser = new AgentBrowser({ dataDir: config.dataDir, headless: config.browserHeadless, executable: config.browserPath, extensionDir: join(config.rootDir, 'extension') });
   const shell = createShell({ root: config.rootDir, allowHostShell: config.allowHostShell, timeoutSeconds: config.commandTimeoutSeconds }, files);
   const searchKeys: SearchKeys = { tavily: config.tavilyKey, brave: config.braveKey };
 
@@ -183,6 +185,8 @@ export function createAgent(config: Config) {
       return true;
     },
     browserView: () => browser.view(),
+    attachBrowser: (server: Server) => browser.mine.attach(server),
+    detachBrowser: () => browser.mine.close(),
     browserInput: (action: BrowserInput) => browser.input(action),
     chooseBrowser: (choice: BrowserChoice) => browser.choose(choice),
     browserExport: () => browser.exportData(),
@@ -255,6 +259,7 @@ export function createAgent(config: Config) {
     },
     close: () => {
       shell.close();
+      browser.mine.close();
       return browser.close();
     },
   };

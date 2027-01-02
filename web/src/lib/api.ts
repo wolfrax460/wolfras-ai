@@ -105,7 +105,7 @@ export const saveFile = (key: string, body: { folder?: string; path: string; tex
   json<{ saved: boolean }>('/api/files/content', key, { method: 'PUT', json: body });
 export interface BrowserView {
   open: boolean;
-  choice: 'auto' | 'edge' | 'chrome';
+  choice: 'auto' | 'edge' | 'chrome' | 'mine';
   running?: 'edge' | 'chrome' | null;
   url?: string;
   title?: string;
@@ -116,6 +116,8 @@ export interface BrowserView {
   /** The AI used the browser in the last few seconds. */
   active?: boolean;
   history?: { url: string; title: string }[];
+  /** Set when "My browser" is chosen. */
+  mine?: { connected: boolean; tab: { title: string; url: string } | null; paired: boolean; port: number; code: string | null; folder: string };
 }
 export const browserView = (key: string) => json<BrowserView>('/api/browser', key);
 export const browserInput = (key: string, action: object) => json<BrowserView>('/api/browser', key, { method: 'POST', json: action });

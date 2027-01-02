@@ -1,7 +1,7 @@
 /** The Wolfras AI window. It starts the engine and the server, and stops them when it closes. */
 const { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
-const { existsSync, mkdirSync, readdirSync, readFileSync, statSync } = require('node:fs');
+const { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } = require('node:fs');
 const { createServer } = require('node:net');
 const { totalmem } = require('node:os');
 const { join, parse, resolve } = require('node:path');
@@ -59,22 +59,61 @@ function whisperEngine() {
   return builds.map((f) => join(root, f, name)).find(existsSync);
 }
 
+// The owner's choice of transcription model, and what is needed to restart only the speech engine.
+let voice = null;
+const voiceChoice = () => join(data, 'voice-model.txt');
+
+function voiceModels(env) {
+  const dir = [env.MODELS_DIR && resolve(root, env.MODELS_DIR), join(root, 'models'), join(parse(root).root, 'PortableAI', 'models')]
+    .filter(Boolean)
+    .find(hasVoiceModel);
+  if (!dir) return { dir: '', names: [] };
+  const names = readdirSync(dir, { recursive: true })
+    .map(String)
+    .filter((f) => /^ggml-.*\.bin$/i.test(f.split(/[\\/]/).pop()))
+    .sort();
+  return { dir, names };
+}
+
+const chosenVoiceModel = (names) => {
+  try {
+    const saved = readFileSync(voiceChoice(), 'utf8').trim();
+    if (names.includes(saved)) return saved;
+  } catch {
+    // Nothing chosen yet.
+  }
+  return names[0];
+};
+
+function runWhisper() {
+  const args = ['--model', join(voice.dir, voice.model), '--host', '127.0.0.1', '--port', String(voice.port), '--language', 'auto'];
+  whisper = spawn(voice.exe, args, { stdio: 'ignore', windowsHide: true });
+  whisper.on('error', (e) => dialog.showErrorBox('The speech-to-text engine did not start', e.message));
+}
+
 async function startWhisper(env) {
   if (env.WHISPER_URL) return env.WHISPER_URL;
   const exe = whisperEngine();
-  const models = [env.MODELS_DIR && resolve(root, env.MODELS_DIR), join(root, 'models'), join(parse(root).root, 'PortableAI', 'models')]
-    .filter(Boolean)
-    .find(hasVoiceModel);
-  if (!exe || !models) return '';
-  const model = readdirSync(models, { recursive: true })
-    .map(String)
-    .find((f) => /^ggml-.*\.bin$/i.test(f.split(/[\\/]/).pop()));
-  if (!model) return '';
-  const port = await freePort();
-  const args = ['--model', join(models, model), '--host', '127.0.0.1', '--port', String(port), '--language', 'auto'];
-  whisper = spawn(exe, args, { stdio: 'ignore', windowsHide: true });
-  whisper.on('error', (e) => dialog.showErrorBox('The speech-to-text engine did not start', e.message));
-  return `http://127.0.0.1:${port}`;
+  const { dir, names } = voiceModels(env);
+  if (!exe || !names.length) return '';
+  voice = { exe, dir, env, model: chosenVoiceModel(names), port: await freePort() };
+  runWhisper();
+  return `http://127.0.0.1:${voice.port}`;
+}
+
+/** Restarts the speech engine on the same port, so the server does not need to know. */
+async function useVoiceModel(name) {
+  if (!voice || !voiceModels(voice.env).names.includes(name)) return false;
+  const old = whisper;
+  if (old && old.exitCode === null) {
+    const gone = new Promise((done) => old.once('exit', done));
+    killTree(old);
+    await Promise.race([gone, new Promise((done) => setTimeout(done, 5000))]);
+  }
+  voice.model = name;
+  writeFileSync(voiceChoice(), name);
+  runWhisper();
+  return true;
 }
 
 const freePort = () =>
@@ -261,6 +300,8 @@ ipcMain.handle('choose-folder', async (event) => {
   const picked = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
   return picked.canceled ? null : picked.filePaths[0];
 });
+ipcMain.handle('voice-models', (event) => (ours(event) && voice ? { names: voiceModels(voice.env).names, current: voice.model } : null));
+ipcMain.handle('voice-model', (event, name) => ours(event) && useVoiceModel(String(name)));
 // While the phone may be controlling the app, the computer is asked not to sleep.
 let awake = null;
 ipcMain.handle('keep-awake', (event, on) => {

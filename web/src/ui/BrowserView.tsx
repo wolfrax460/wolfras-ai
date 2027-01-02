@@ -46,6 +46,7 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
 
   const start = () => act({ type: 'go', url: 'https://duckduckgo.com/' }, true);
   const open = !!view?.open;
+  const mine = view?.choice === 'mine';
 
   const clearData = () => {
     if (confirm('Sign out and clear the data of the built-in browser? Your own Edge and Chrome are not touched.')) act({ type: 'clear' }, true);
@@ -74,7 +75,7 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
 
   return (
     <div className="browser">
-      <form
+      {!mine && <form
         className="browser-bar"
         onSubmit={(e) => {
           e.preventDefault();
@@ -95,7 +96,7 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
           onChange={(e) => setTyped(e.target.value)}
         />
         <button type="button" aria-label="Close browser" title="Close the browser" disabled={!open} onClick={() => act({ type: 'close' })}><Power size={14} /></button>
-      </form>
+      </form>}
       {(view?.paused || view?.active) && (
         <div className="browser-ai" role="status">
           <span>{view.paused ? 'You have control. The AI is paused.' : 'AI is browsing'}</span>
@@ -111,12 +112,17 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
             <option value="auto">Automatic (Edge, then Chrome)</option>
             <option value="edge">Microsoft Edge</option>
             <option value="chrome">Google Chrome</option>
+            <option value="mine">My browser</option>
           </select>
         </label>
+        {!mine && <>
         <button type="button" className="button small" onClick={exportData} disabled={exporting}><Download size={13} /> {exporting ? 'Exporting…' : 'Export data'}</button>
         <button type="button" className="button small" onClick={clearData} disabled={busy}>Clear data</button>
+        </>}
       </div>
-      {open && view!.image ? (
+      {mine ? (
+        <MyBrowser state={view!.mine} act={act} />
+      ) : open && view!.image ? (
         <img
           className="browser-page" tabIndex={0} alt={view!.title || 'Web page'} src={`data:image/jpeg;base64,${view!.image}`} draggable={false}
           onClick={(e) => {
@@ -149,17 +155,46 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
           </div>
         </div>
       )}
-      <p className="help">Shared with the AI, including sites you sign in to here. Your own Edge and Chrome stay private.</p>
+      {!mine && <>
+      <p className="help">Shared with the AI, including sites you sign in to here. Your own Edge and Chrome stay private unless you choose “My browser”.</p>
       <details className="help">
         <summary>Learn more</summary>
         Sign in here once and the sign-in is kept. Pages on this computer or your home network are blocked.
       </details>
+      </>}
       {!!view?.history?.length && (
         <div className="browser-history">
           <strong>Pages the AI read</strong>
-          {view.history.map((h, i) => <button key={i} type="button" title={h.url} onClick={() => act({ type: 'go', url: h.url }, true)}>{h.title || h.url}</button>)}
+          {view.history.map((h, i) => <button key={i} type="button" title={h.url} disabled={mine} onClick={() => act({ type: 'go', url: h.url }, true)}>{h.title || h.url}</button>)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The owner's own Chrome or Edge: whether it is connected, which tab is shared, and how to set it up. */
+function MyBrowser({ state, act }: { state: View['mine']; act: (action: object) => void }) {
+  if (!state) return null;
+  return (
+    <div className="browser-mine">
+      <p role="status">
+        <strong>{state.connected ? 'Connected' : 'Not connected'}</strong>
+        {state.tab && <><br />Shared tab: {state.tab.title || state.tab.url}<br /><span className="help">{state.tab.url}</span></>}
+      </p>
+      <div className="browser-tools">
+        <button type="button" className="button small" disabled={!state.connected} onClick={() => act({ type: 'stop' })}>Stop</button>
+        <button type="button" className="button small" onClick={() => act({ type: 'pair' })}>New pairing code</button>
+        <button type="button" className="button small" disabled={!state.paired} onClick={() => confirm('Remove the pairing? Your browser must be paired again before the AI can use it.') && act({ type: 'unpair' })}>Remove pairing</button>
+      </div>
+      {state.code && <p role="status">Pairing code: <strong>{state.code}</strong> Port: <strong>{state.port}</strong><br /><span className="help">Works once, for 5 minutes.</span></p>}
+      <p className="run-error" role="note">Do not use “My browser” with Bypass permissions. The AI acts with your signed-in accounts, and a harmful page could trick it.</p>
+      <ol className="help">
+        <li>In Chrome open chrome://extensions, in Edge open edge://extensions, and turn on Developer mode.</li>
+        <li>Press “Load unpacked” and choose this folder: <code>{state.folder}</code></li>
+        <li>Press “New pairing code” here. Open the extension’s button in your browser, enter the port {state.port} and the code, and allow site access.</li>
+        <li>Go to the tab to share, open the button again and press “Share this tab”.</li>
+      </ol>
+      <p className="help">The AI sees and uses only the shared tab, and the text it reads goes to the model you have selected. This app never reads your cookies or passwords. Pages on this computer or your home network are blocked, also in the shared tab while you use it.</p>
     </div>
   );
 }

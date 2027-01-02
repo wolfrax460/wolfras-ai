@@ -429,3 +429,7 @@ input:not([type='radio'], [type='checkbox']):focus, textarea:focus, select:focus
 .dictation { order: 20; flex: 1 0 100%; grid-column: 1 / -1; display: flex; }
 .input-bar:has(.dictation) > :not(textarea, .dictation) { display: none; }
 .bars.live i { min-height: 3px; flex: none; }
+.browser-mine { display: flex; flex-direction: column; gap: 10px; }
+.browser-mine p, .browser-mine ol { margin: 0; overflow-wrap: anywhere; }
+
+.voice-model { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }

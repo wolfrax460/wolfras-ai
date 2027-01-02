@@ -194,6 +194,8 @@ async function main() {
   mirror(join('server', 'dist'), dest);
   mirror(join('server', 'node_modules'), dest);
   mirror(join('web', 'dist'), dest);
+  // The "My browser" extension, loaded from here into Chrome or Edge.
+  mirror('extension', dest);
   for (const file of ['package.json', 'package-lock.json']) copyFileSync(from('server', file), join(dest, 'server', file));
   run('npm', ['prune', '--omit=dev'], join(dest, 'server'));
   if (engineFolder) copyTree(from(engineFolder), join(dest, 'engine'));

@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Wolfras AI: My browser</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { width: 280px; margin: 0; padding: 12px; font: 13px system-ui, sans-serif; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  label { display: block; margin: 8px 0; }
+  input { box-sizing: border-box; width: 100%; padding: 5px; margin-top: 3px; }
+  button { padding: 6px 10px; margin: 4px 4px 0 0; }
+  #state { margin: 0 0 6px; font-weight: 600; }
+  #tab { overflow-wrap: anywhere; margin: 0 0 6px; }
+  #error { color: #c4613f; }
+</style>
+<h1>Wolfras AI: My browser</h1>
+<p id="state"></p>
+<p id="tab"></p>
+<label>Port (shown next to the pairing code) <input id="port" type="number" min="1" max="65535"></label>
+<div id="pairing">
+  <label>Pairing code <input id="code" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+  <button id="pair">Pair</button>
+</div>
+<div id="sharing">
+  <button id="share">Share this tab</button>
+  <button id="goto">Show shared tab</button>
+  <button id="stop">Stop</button>
+  <button id="forget">Forget pairing</button>
+</div>
+<p id="error" role="alert"></p>
+<script src="popup.js"></script>
