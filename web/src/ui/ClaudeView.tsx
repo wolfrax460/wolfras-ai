@@ -1,8 +1,9 @@
 /** A chat with Claude on claude.ai, with everything it does on this computer in between. */
-import { Copy, SendHorizontal } from 'lucide-react';
+import { Copy, ImagePlus, SendHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Step } from '../lib/activity';
 import { messageClaude, type ConnectorView } from '../lib/api';
+import { readImage } from '../lib/files';
 import { copyText } from './common';
 import { Activity } from './Messages';
 import { Markdown } from './Markdown';
@@ -39,9 +40,11 @@ type Item = { id: number; steps?: Run[]; message?: ConnectorView['messages'][num
 
 export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view: ConnectorView | null; onSettings: () => void }) {
   const [text, setText] = useState(draft);
+  const [image, setImage] = useState<string | null>(null);
   const [sent, setSent] = useState<ConnectorView['messages']>([]);
   const [problem, setProblem] = useState('');
   const end = useRef<HTMLDivElement>(null);
+  const pick = useRef<HTMLInputElement>(null);
   // What was just sent shows at once, before the next look at the server.
   const messages = view ? [...view.messages, ...sent.filter((s) => !view.messages.some((m) => m.id === s.id))] : [];
   const timeline: { id: number; run?: Run; message?: ConnectorView['messages'][number] }[] = view
@@ -71,15 +74,26 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
   };
   const send = () => {
     const value = text.trim();
-    if (!value) return;
-    void messageClaude(apiKey, value).then(
+    if (!value && !image) return;
+    const photo = image ? { mimeType: 'image/jpeg', data: image.split(',')[1] ?? '' } : undefined;
+    void messageClaude(apiKey, value, photo).then(
       (v) => {
         setSent(v.messages);
         setProblem('');
         type('');
+        setImage(null);
       },
       (e: Error) => setProblem(e.message),
     );
+  };
+  const attach = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setImage(await readImage(file));
+      setProblem('');
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
   };
 
   return (
@@ -98,7 +112,8 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
             const m = item.message;
             return (
               <div key={item.id} className={`bubble ${m.from}`}>
-                {m.from === 'claude' ? <Markdown text={m.text} /> : <p>{m.text}</p>}
+                {m.image && <img className="thumb" src={`data:${m.image.mimeType};base64,${m.image.data}`} alt="" />}
+                {m.from === 'claude' ? <Markdown text={m.text} /> : m.text ? <p>{m.text}</p> : null}
                 {m.from === 'you' && <span className="help">{m.read ? 'Claude has it' : 'Waiting for Claude'}</span>}
               </div>
             );
@@ -118,7 +133,20 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
         </div>
       )}
       {problem && <pre className="run-error">{problem}</pre>}
+      {image && (
+        <div className="attachments">
+          <span className="attachment">
+            <img className="thumb" src={image} alt="" />
+            <button type="button" aria-label="Remove photo" onClick={() => setImage(null)}><X size={12} /></button>
+          </span>
+        </div>
+      )}
       <form className="claude-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input
+          ref={pick} type="file" accept="image/*" hidden
+          onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ''; }}
+        />
+        <button type="button" className="button" aria-label="Attach a photo" disabled={!view.settings.enabled} onClick={() => pick.current?.click()}><ImagePlus size={16} /></button>
         <textarea
           aria-label="Message Claude" rows={2} placeholder="Message Claude…" value={text} disabled={!view.settings.enabled}
           onChange={(e) => type(e.target.value)}
@@ -129,7 +157,7 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
             }
           }}
         />
-        <button type="submit" className="button" aria-label="Send to Claude" disabled={!view.settings.enabled || !text.trim()}><SendHorizontal size={16} /></button>
+        <button type="submit" className="button" aria-label="Send to Claude" disabled={!view.settings.enabled || (!text.trim() && !image)}><SendHorizontal size={16} /></button>
       </form>
     </div>
   );

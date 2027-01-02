@@ -126,11 +126,11 @@ export interface ConnectorView {
     state: 'waiting for you' | 'working' | 'done' | 'failed'; result: string;
     change?: { before: string; after: string };
   }[];
-  messages: { id: number; time: number; from: 'you' | 'claude'; text: string; read: boolean }[];
+  messages: { id: number; time: number; from: 'you' | 'claude'; text: string; read: boolean; image?: { mimeType: string; data: string } }[];
   listening: boolean;
 }
-export const messageClaude = (key: string, text: string) =>
-  json<ConnectorView>('/api/connector/message', key, { method: 'POST', json: { text } });
+export const messageClaude = (key: string, text: string, image?: { mimeType: string; data: string }) =>
+  json<ConnectorView>('/api/connector/message', key, { method: 'POST', json: { text, image } });
 export const connectorView = (key: string) => json<ConnectorView>('/api/connector', key);
 export const saveConnector = (key: string, body: Partial<ConnectorView['settings']>) =>
   json<ConnectorView>('/api/connector', key, { method: 'PUT', json: body });
@@ -279,6 +279,8 @@ export interface RemoteCommand {
   id?: string;
   allowed?: boolean;
   path?: string;
+  /** A photo the phone attached to a "send". */
+  image?: { mimeType: string; data: string };
 }
 export const remoteState = (key: string, state: object) => json<{ sent: boolean }>('/api/remote/state', key, { method: 'PUT', json: { state } });
 export const remoteCommands = (key: string, signal: AbortSignal) => json<{ commands: { id: string; command: RemoteCommand }[] }>('/api/remote/commands', key, { signal });

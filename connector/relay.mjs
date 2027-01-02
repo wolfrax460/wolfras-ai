@@ -301,7 +301,7 @@ ${['client_id', 'redirect_uri', 'state', 'code_challenge'].map((n) => `<input ty
         return send(res, 200, { rev, computer, state });
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
-      const command = JSON.parse(await read(req, 100_000));
+      const command = JSON.parse(await read(req, 2_000_000));
       if (!PHONE_COMMANDS.includes(command.type)) return send(res, 400, { error: 'Unknown command' });
       // The computer checks this too, in case phones were signed out while it waited.
       const result = await ask('remote', { ...command, phones: open(bearer, 'phone').phones });
@@ -324,7 +324,10 @@ ${['client_id', 'redirect_uri', 'state', 'code_challenge'].map((n) => `<input ty
         return send(res, 200, { received: true });
       }
       if (path === '/agent/result') {
-        waiting.get(body.id)?.({ ok: body.ok === true, text: String(body.text ?? ''), messages: String(body.messages ?? '') });
+        const images = Array.isArray(body.images)
+          ? body.images.filter((i) => i && typeof i.data === 'string' && typeof i.mimeType === 'string').slice(0, 4)
+          : [];
+        waiting.get(body.id)?.({ ok: body.ok === true, text: String(body.text ?? ''), messages: String(body.messages ?? ''), images });
         return send(res, 200, { received: true });
       }
       if (path === '/agent/poll') {
@@ -379,6 +382,7 @@ ${['client_id', 'redirect_uri', 'state', 'code_challenge'].map((n) => `<input ty
         const content = [{ type: 'text', text: result.text || '(no output)' }];
         // Kept apart from the result, so a file's text cannot pass for something the user typed.
         if (result.messages) content.push({ type: 'text', text: `The user typed this in Wolfras AI while you were working:\n${result.messages}` });
+        for (const image of result.images ?? []) content.push({ type: 'image', data: image.data, mimeType: image.mimeType });
         return reply({ content, isError: !result.ok });
       }
       return send(res, 200, { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Unknown method' } });

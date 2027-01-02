@@ -433,27 +433,30 @@ export function App({ initial }: { initial: Settings }) {
           return '';
         case 'send': {
           const text = String(command.text ?? '').trim();
-          if (!text) throw new Error('The message is empty');
+          const photo = command.image;
+          if (!text && !photo) throw new Error('The message is empty');
+          if (photo && !caps?.vision) throw new Error('The current model cannot see images.');
+          const files = photo ? [{ id: uid(), kind: 'image' as const, name: 'photo.jpg', images: [`data:${photo.mimeType};base64,${photo.data}`] }] : [];
           if (id && !now().conversations.some((c) => c.id === id)) throw new Error('That chat was deleted on the computer.');
           const hold = (why: string) => {
             if (!id && queue.some((q) => q.target === null)) throw new Error('A new chat is already waiting to start.');
-            enqueue(text, [], id);
+            enqueue(text, files, id);
             return why;
           };
           if (id && now().isRunning(id)) {
-            if (command.queue || !now().steer(text, [], id)) return hold('Queued: it is sent after this reply.');
+            if (command.queue || !now().steer(text, files, id)) return hold('Queued: it is sent after this reply.');
           } else if (latest.current.status !== 'ok') return hold('Waiting: it is sent when the model is ready.');
           else if (id) {
             follow.current = true;
             // Named, so a click on the computer cannot redirect it.
-            if (!(await now().send(text, [], id))) return hold('Queued: that chat is busy.');
+            if (!(await now().send(text, files, id))) return hold('Queued: that chat is busy.');
           } else {
             setNewFolder(undefined);
             await now().open(null);
             await new Promise((r) => setTimeout(r, 100));
             if (now().current) throw new Error('The computer switched chats just then. Try again.');
             follow.current = true;
-            void now().send(text, []);
+            void now().send(text, files);
           }
           return '';
         }

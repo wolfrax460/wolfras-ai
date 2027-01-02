@@ -38,6 +38,12 @@ export interface Activity {
   change?: { before: string; after: string };
 }
 
+export interface ImageData {
+  mimeType: string;
+  /** Base64, no data: prefix. */
+  data: string;
+}
+
 export interface Message {
   /** Shares one count with Activity, so the two sort into one timeline. */
   id: number;
@@ -46,6 +52,8 @@ export interface Message {
   text: string;
   /** Claude has received it. */
   read: boolean;
+  /** A photo sent along with the text. */
+  image?: ImageData;
 }
 
 export type Approve = (title: string, detail: string) => Promise<boolean>;
@@ -128,19 +136,19 @@ export function createConnector(config: Config, approve: Approve | null = deskto
   let wake: (() => void) | null = null;
   let waitedAt = 0;
 
-  /** Hands over what the owner typed since last time. */
-  function unread(): string {
+  /** Hands over what the owner typed (and any photos) since last time. */
+  function unread(): { text: string; images: ImageData[] } {
     const fresh = messages.filter((m) => m.from === 'you' && !m.read);
     for (const m of fresh) m.read = true;
     if (fresh.length) persistHistory();
-    return fresh.map((m) => m.text).join('\n\n');
+    return { text: fresh.map((m) => m.text).join('\n\n'), images: fresh.flatMap((m) => (m.image ? [m.image] : [])) };
   }
 
-  async function chat(name: string, args: Record<string, unknown>): Promise<string> {
+  async function chat(name: string, args: Record<string, unknown>): Promise<{ text: string; images: ImageData[] }> {
     if (name === 'reply_to_user') {
       const text = str(args, 'text').slice(0, 20_000);
       keep(messages, { id: ++count, time: Date.now(), from: 'claude', text, read: true });
-      return 'Shown to the user. Call wait_for_message if you are listening for more.';
+      return { text: 'Shown to the user. Call wait_for_message if you are listening for more.', images: [] };
     }
     wake?.(); // only one wait at a time
     if (!messages.some((m) => m.from === 'you' && !m.read)) {
@@ -155,8 +163,8 @@ export function createConnector(config: Config, approve: Approve | null = deskto
       });
     }
     waitedAt = Date.now();
-    const text = unread();
-    return text ? `The user typed this in Wolfras AI:\n${text}` : 'No message yet.';
+    const { text, images } = unread();
+    return { text: text ? `The user typed this in Wolfras AI:\n${text}` : 'No message yet.', images };
   }
 
   const keep = <T>(list: T[], item: T) => {
@@ -302,7 +310,7 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     }
   }
 
-  async function execute(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string; messages?: string }> {
+  async function execute(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string; messages?: string; images?: ImageData[] }> {
     if (name === 'remote') {
       const { phones, ...command } = args;
       if (phones !== settings.phones) return { ok: false, text: 'Phone access changed. Sign in again.' };
@@ -312,7 +320,8 @@ export function createConnector(config: Config, approve: Approve | null = deskto
     if (!settings.enabled) return { ok: false, text: 'The owner has switched Claude off in Wolfras AI.' };
     if (name === 'wait_for_message' || name === 'reply_to_user') {
       try {
-        return { ok: true, text: await chat(name, args) };
+        const { text, images } = await chat(name, args);
+        return { ok: true, text, images: images.length ? images : undefined };
       } catch (error) {
         return { ok: false, text: (error as Error).message };
       }
@@ -332,14 +341,16 @@ export function createConnector(config: Config, approve: Approve | null = deskto
       entry.state = 'done';
       entry.result = text.slice(0, SHOWN);
       persistHistory();
-      return { ok: true, text, messages: unread() };
+      const fresh = unread();
+      return { ok: true, text, messages: fresh.text || undefined, images: fresh.images.length ? fresh.images : undefined };
     } catch (error) {
       const text = (error as Error).message;
       entry.state = 'failed';
       entry.result = text.slice(0, SHOWN);
       delete entry.change;
       persistHistory();
-      return { ok: false, text, messages: unread() };
+      const fresh = unread();
+      return { ok: false, text, messages: fresh.text || undefined, images: fresh.images.length ? fresh.images : undefined };
     }
   }
 
@@ -445,10 +456,11 @@ export function createConnector(config: Config, approve: Approve | null = deskto
       /** Claude is waiting for a message, or was a moment ago. */
       listening: wake !== null || Date.now() - waitedAt < 90_000,
     }),
-    /** The owner's message, for Claude to pick up. */
-    send(text: string): void {
+    /** The owner's message (and optional photo), for Claude to pick up. */
+    send(text: string, image?: ImageData): void {
       if (!settings.enabled) throw new ToolError('Switch the connector on in Settings > Claude first.');
-      keep(messages, { id: ++count, time: Date.now(), from: 'you', text: text.slice(0, 20_000), read: false });
+      if (!text.trim() && !image) throw new ToolError('Write something or attach a photo first.');
+      keep(messages, { id: ++count, time: Date.now(), from: 'you', text: text.slice(0, 20_000), read: false, image });
       wake?.();
     },
     /** An empty token keeps the saved one. */

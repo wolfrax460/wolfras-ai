@@ -7,7 +7,8 @@ const MAX_FILE = 20 * 1024 * 1024;
 const MAX_TEXT = 400_000;
 const MAX_PAGES = 20;
 
-async function readImage(file: File): Promise<string> {
+/** Resizes and compresses a photo into a data URL (also used to send a photo to Claude on claude.ai). */
+export async function readImage(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');

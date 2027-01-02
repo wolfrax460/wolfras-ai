@@ -11,6 +11,7 @@ const ICONS = {
   menu: 'M4 8h16M4 16h10', new: 'M12 20h9M16 4l4 4L8 20H4v-4z', send: 'M12 19V5M6 11l6-6 6 6', stop: 'M7 7h10v10H7z',
   chats: 'M4 5h16v11H9l-5 4z', tasks: 'M11 6h9M11 12h9M11 18h9M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17',
   files: 'M3 6h6l2 2h10v11H3z', remote: 'M3 4h18v12H3zM8 20h8M12 16v4', file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  photo: 'M4 5h16v14H4z M9 10a1 1 0 100-2 1 1 0 000 2 M4 16l5-5 3 3 4-4 4 4', close: 'M6 6l12 12M18 6L6 18',
 };
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -42,6 +43,7 @@ let folderPath = '';
 let listing = null;
 let opened = null;
 let reading = null;
+let attachedImage = null; // data URL of a photo waiting to be sent
 
 const theme = () => store.get('wolfras-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
 function applyTheme() {
@@ -106,6 +108,32 @@ async function follow() {
       await new Promise((r) => setTimeout(r, 4000));
     }
   }
+}
+
+/** Shrinks a photo in the browser before it goes anywhere. */
+async function readImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', 0.8);
+}
+
+function updatePreview() {
+  const el = $('preview');
+  el.hidden = !attachedImage;
+  el.replaceChildren();
+  if (!attachedImage) return;
+  const img = new Image();
+  img.src = attachedImage;
+  img.alt = '';
+  el.append(img, h('button', { type: 'button', 'aria-label': 'Remove photo', onclick: () => { attachedImage = null; updatePreview(); } }, icon('close')));
 }
 
 /** Asks the computer to do something. True when it did. */
@@ -336,12 +364,15 @@ let sending = false;
 async function sendMessage(queue) {
   const box = $('message');
   const text = box.value.trim();
-  if (!text || sending) return;
+  if ((!text && !attachedImage) || sending) return;
   sending = true;
-  const sent = await command({ type: 'send', chat: state?.open?.id ?? null, text, queue });
+  const image = attachedImage ? { mimeType: 'image/jpeg', data: attachedImage.split(',')[1] } : undefined;
+  const sent = await command({ type: 'send', chat: state?.open?.id ?? null, text, queue, image });
   if (sent) {
     box.value = '';
     box.style.height = 'auto';
+    attachedImage = null;
+    updatePreview();
     notice = sent.text;
     render();
   }
@@ -352,6 +383,7 @@ $('menu').append(icon('menu'));
 $('new').append(icon('new'));
 $('send').append(icon('send'));
 $('stop').append(icon('stop'));
+$('attach').append(icon('photo'));
 $('menu').onclick = () => {
   $('drawer').hidden = $('scrim').hidden = false;
   recent();
@@ -371,6 +403,19 @@ $('composer').onsubmit = (event) => {
   sendMessage(false);
 };
 $('queue').onclick = () => sendMessage(true);
+$('attach').onclick = () => $('photo').click();
+$('photo').onchange = async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    attachedImage = await readImage(file);
+    updatePreview();
+  } catch {
+    notice = "Couldn't read that photo.";
+    render();
+  }
+};
 $('stop').onclick = () => command({ type: 'stop', chat: state?.open?.id ?? null });
 $('message').oninput = (event) => {
   event.target.style.height = 'auto';

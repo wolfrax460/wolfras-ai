@@ -520,17 +520,23 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       connector.signOutPhones();
       return connector.view();
     });
-    app.post<{ Body: { text?: unknown } }>('/api/connector/message', { onRequest: adminOnly }, async (req) => {
-      const text = req.body?.text;
-      if (typeof text !== 'string' || !text.trim()) throw new BadRequest('"text" is required');
-      try {
-        connector.send(text.trim());
-      } catch (error) {
-        if (error instanceof ToolError) throw new BadRequest(error.message);
-        throw error;
-      }
-      return connector.view();
-    });
+    app.post<{ Body: { text?: unknown; image?: { mimeType?: unknown; data?: unknown } } }>(
+      '/api/connector/message',
+      { onRequest: adminOnly, bodyLimit: 2_000_000 },
+      async (req) => {
+        const text = typeof req.body?.text === 'string' ? req.body.text : '';
+        const raw = req.body?.image;
+        if (raw !== undefined && (typeof raw.mimeType !== 'string' || typeof raw.data !== 'string')) throw new BadRequest('"image" needs "mimeType" and "data"');
+        const image = raw && typeof raw.mimeType === 'string' && typeof raw.data === 'string' ? { mimeType: raw.mimeType, data: raw.data } : undefined;
+        try {
+          connector.send(text.trim(), image);
+        } catch (error) {
+          if (error instanceof ToolError) throw new BadRequest(error.message);
+          throw error;
+        }
+        return connector.view();
+      },
+    );
     app.get('/api/terminal', { onRequest: adminOnly }, async () => ({ shells: agent.shells() }));
     // Output is sent as it arrives. The last line, after a record separator, says where it ended.
     app.post<{ Body: { target?: unknown; command?: unknown; cwd?: unknown; root?: unknown; folder?: unknown } }>(
