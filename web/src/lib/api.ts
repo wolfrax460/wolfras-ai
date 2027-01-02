@@ -7,12 +7,12 @@ export class ApiError extends Error {
 }
 
 async function send(path: string, apiKey: string, init: RequestInit & { json?: unknown } = {}): Promise<Response> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
   if (apiKey) headers.authorization = `Bearer ${apiKey.trim()}`;
   if (init.json !== undefined) headers['content-type'] = 'application/json';
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers, body: init.json === undefined ? undefined : JSON.stringify(init.json) });
+    res = await fetch(path, { ...init, headers, body: init.json !== undefined ? JSON.stringify(init.json) : init.body });
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error;
     throw new ApiError('Server is not running or unreachable', 0);
@@ -116,6 +116,10 @@ export interface BrowserView {
 export const browserView = (key: string) => json<BrowserView>('/api/browser', key);
 export const browserInput = (key: string, action: object) => json<BrowserView>('/api/browser', key, { method: 'POST', json: action });
 export const browserExport = (key: string) => send('/api/browser/export', key).then((res) => res.blob());
+
+/** Voice typing: a WAV recording in, the words it heard out. */
+export const transcribeAudio = (key: string, wav: Uint8Array) =>
+  json<{ text: string }>('/api/voice/transcribe', key, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav as BodyInit }).then((r) => r.text);
 export type Permission = 'off' | 'ask' | 'allow';
 export interface ConnectorView {
   settings: { enabled: boolean; url: string; token: string; hasToken: boolean; folders: string[]; writes: Permission; commands: Permission; remote: boolean };

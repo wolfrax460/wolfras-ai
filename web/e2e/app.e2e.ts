@@ -15,6 +15,7 @@ import { buildApp } from '../../server/src/app.js';
 import { loadConfig } from '../../server/src/config.js';
 import { KeyStore } from '../../server/src/keys.js';
 import { startFake } from '../../server/test/fake-llama.js';
+import { startFakeWhisper } from '../../server/test/fake-whisper.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'wai-e2e-'));
 const shots = process.env.SHOTS || join(dir, 'shots');
@@ -639,6 +640,35 @@ await step('the offline model stays off until it is turned on', async () => {
   await lazy.close();
   model.server.close();
   rmSync(lazyDir, { recursive: true, force: true });
+});
+
+await step('speaks a message and reviews it before sending', async () => {
+  const voiceDir = mkdtempSync(join(tmpdir(), 'wai-voice-'));
+  const key = new KeyStore(voiceDir).create('me', true).key;
+  const model = await startFake({ router: true });
+  const whisper = await startFakeWhisper({ said: 'turn on the porch light' });
+  const voice = buildApp(loadConfig({ DATA_DIR: voiceDir, LLAMA_URL: model.url, WHISPER_URL: whisper.url }), () => {});
+  const address = await voice.listen({ host: '127.0.0.1', port: 0 });
+  const fresh = await browser.newContext({ viewport: { width: 1366, height: 768 }, permissions: ['microphone'] });
+  const tab = await fresh.newPage();
+  watch(tab);
+  await tab.goto(`${address}/#key=${key}`);
+  await tab.getByRole('button', { name: 'Use the built-in workspace' }).click();
+  await tab.getByRole('button', { name: 'Speak your message' }).click();
+  await tab.waitForTimeout(500);
+  await tab.screenshot({ path: join(shots, 'dictating.png') });
+  await tab.getByRole('button', { name: 'Finish recording' }).click();
+  const tabBox = tab.getByRole('textbox', { name: 'Message', exact: true });
+  await tab.getByText('turn on the porch light').waitFor();
+  assert.equal(await tabBox.inputValue(), 'turn on the porch light');
+  assert.ok(whisper.requests.length > 0);
+  await tab.keyboard.press('Enter');
+  await tab.getByText('You said: turn on the porch light').waitFor();
+  await fresh.close();
+  await voice.close();
+  model.server.close();
+  whisper.server.close();
+  rmSync(voiceDir, { recursive: true, force: true });
 });
 
 await step('no page errors', async () => assert.deepEqual(problems, []));

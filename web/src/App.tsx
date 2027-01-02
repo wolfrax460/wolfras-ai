@@ -496,6 +496,8 @@ export function App({ initial }: { initial: Settings }) {
     <Composer
       settings={settings}
       caps={caps}
+      apiKey={key}
+      voice={!!info?.voice}
       externalModels={info?.externalModels ?? []}
       onMode={info?.agent && settings.agentTools && settings.toolsEnabled
         ? (permissionMode) => {
@@ -718,6 +720,7 @@ export function App({ initial }: { initial: Settings }) {
           settings={settings}
           update={update}
           caps={caps}
+          voice={!!info?.voice}
           admin={!!info?.admin}
           onDataChanged={chat.reload}
           onModelsChanged={() => void connect()}

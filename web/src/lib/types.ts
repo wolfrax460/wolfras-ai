@@ -35,6 +35,8 @@ export interface Settings {
   toolsEnabled: boolean;
   mcpServers: McpServer[];
   transcribe: boolean;
+  /** Dictate into the message box with the mic, using the computer's own speech-to-text engine. */
+  voiceTyping: boolean;
   boostQuiet: boolean;
   noiseSuppression: boolean;
   echoCancellation: boolean;
@@ -126,6 +128,8 @@ export interface ServerInfo {
   capabilities: Capabilities | null;
   externalModels: string[];
   agent: boolean;
+  /** A real speech-to-text engine is set up and reachable, so voice typing can work. */
+  voice: boolean;
   /** The local model is still being read into memory. */
   loading?: boolean;
   /** The offline model is switched off, so it uses no memory. */

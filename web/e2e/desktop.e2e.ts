@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, chromium } from 'playwright-core';
 import { startFake } from '../../server/test/fake-llama.js';
+import { startFakeWhisper } from '../../server/test/fake-whisper.js';
 // @ts-expect-error: plain JavaScript.
 import { createRelay } from '../../connector/relay.mjs';
 
@@ -17,6 +18,7 @@ const folder = resolve(process.env.WOLFRAS_APP!);
 const executablePath = join(folder, process.platform === 'win32' ? 'WolfrasAI.exe' : 'WolfrasAI');
 const port = 3999;
 const fake = await startFake({ router: true, delayMs: 5 });
+const whisper = await startFakeWhisper({ said: 'turn on the porch light' });
 const work = mkdtempSync(join(tmpdir(), 'wai-pick-'));
 rmSync(join(folder, 'data'), { recursive: true, force: true });
 
@@ -30,7 +32,7 @@ async function launch() {
   const app = await _electron.launch({
     executablePath,
     args: process.platform === 'linux' ? ['--no-sandbox'] : [],
-    env: { ...(process.env as Record<string, string>), PORT: String(port), LLAMA_URL: fake.url, MODEL_ON_DEMAND: 'false' },
+    env: { ...(process.env as Record<string, string>), PORT: String(port), LLAMA_URL: fake.url, WHISPER_URL: whisper.url, MODEL_ON_DEMAND: 'false' },
   });
   const page = await app.firstWindow();
   await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor({ timeout: 60_000 });
@@ -215,6 +217,7 @@ await page.getByText('hello desktop').first().waitFor();
 console.log('ok  chats are still there after a restart');
 await app.close();
 fake.server.close();
+whisper.server.close();
 assert.deepEqual(errors, []);
 console.log('ok  no page errors');
 process.exit(0);

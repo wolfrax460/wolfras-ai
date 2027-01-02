@@ -9,6 +9,7 @@ import { KeyStore } from '../src/keys.js';
 import { RateLimiter, RequestQueue } from '../src/limits.js';
 import { isPublicAddress, safeFetch } from '../src/safefetch.js';
 import { startFake, type Fake } from './fake-llama.js';
+import { startFakeWhisper } from './fake-whisper.js';
 
 let fake: Fake;
 let dir: string;
@@ -152,6 +153,31 @@ describe('gateway', () => {
     const res = await down.inject({ method: 'POST', url: '/v1/chat/completions', headers: { authorization: `Bearer ${user}` }, payload: { messages: [{ role: 'user', content: 'hi' }] } });
     expect(res.statusCode).toBe(503);
     await down.close();
+  });
+});
+
+describe('voice typing, at the route level', () => {
+  it('says plainly when no engine is set up', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/voice/transcribe', headers: { authorization: `Bearer ${user}`, 'content-type': 'audio/wav' }, payload: Buffer.from('x') });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error.message).toContain('No speech-to-text engine');
+  });
+
+  it('transcribes a recording once an engine is configured, and reports it in /api/info', async () => {
+    const whisper = await startFakeWhisper({ said: 'turn on the lights' });
+    const withVoice = buildApp(loadConfig({ DATA_DIR: dir, LLAMA_URL: fake.url, WHISPER_URL: whisper.url }), () => {});
+    const info = await withVoice.inject({ method: 'GET', url: '/api/info', headers: { authorization: `Bearer ${user}` } });
+    expect(info.json().voice).toBe(true);
+    const res = await withVoice.inject({ method: 'POST', url: '/api/voice/transcribe', headers: { authorization: `Bearer ${user}`, 'content-type': 'audio/wav' }, payload: Buffer.from('RIFF....WAVEfmt ') });
+    expect(res.json()).toEqual({ text: 'turn on the lights' });
+    expect(whisper.requests.at(-1)!.contentType).toContain('multipart/form-data');
+    await withVoice.close();
+    whisper.server.close();
+  });
+
+  it('requires a key, same as any other route', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/voice/transcribe', headers: { 'content-type': 'audio/wav' }, payload: Buffer.from('x') });
+    expect(res.statusCode).toBe(401);
   });
 });
 

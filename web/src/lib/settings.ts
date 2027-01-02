@@ -22,6 +22,7 @@ export const DEFAULTS: Settings = {
   toolsEnabled: true,
   mcpServers: [],
   transcribe: true,
+  voiceTyping: true,
   boostQuiet: true,
   noiseSuppression: false,
   echoCancellation: false,

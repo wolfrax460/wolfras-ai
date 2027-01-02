@@ -14,6 +14,8 @@ export interface SettingsProps {
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
   caps: Capabilities | null;
+  /** A real speech-to-text engine is set up and reachable, for voice typing. */
+  voice: boolean;
   admin: boolean;
   onDataChanged: () => Promise<void>;
   onModelsChanged: () => void;
@@ -30,7 +32,7 @@ const TABS: { id: Tab; icon: ReactNode; keywords: string }[] = [
   { id: 'Chat', icon: <MessageSquare size={15} />, keywords: 'conversation tabs attachments parse pdf as image dpi show work in progress disable automatic scroll title llm' },
   { id: 'Models', icon: <Package size={15} />, keywords: 'offline local model turn on off memory ram external api key provider openai anthropic gemini openrouter search hugging face models names short detailed raw group by family modalities capabilities download manager' },
   { id: 'MCP', icon: <Paperclip size={15} />, keywords: 'agent web search internet browser files code mcp server url add tools browser javascript current time search chats' },
-  { id: 'Voice', icon: <Mic size={15} />, keywords: 'transcription transcribe voice messages boost quiet speech noise suppression echo cancellation automatic gain microphone' },
+  { id: 'Voice', icon: <Mic size={15} />, keywords: 'transcription transcribe voice messages boost quiet speech noise suppression echo cancellation automatic gain microphone voice typing dictation dictate speech to text whisper' },
   { id: 'Data', icon: <Database size={15} />, keywords: 'import export delete all backup conversations settings zip jsonl' },
   { id: 'Claude', icon: <Bot size={15} />, keywords: 'claude connector claude.ai remote files folders commands cloud server approve' },
   { id: 'Remote', icon: <Smartphone size={15} />, keywords: 'phone mobile remote control app sign out connector server' },
@@ -148,8 +150,9 @@ function ChatTab({ settings: s, update }: SettingsProps) {
   );
 }
 
-function VoiceTab({ settings: s, update, caps }: SettingsProps) {
+function VoiceTab({ settings: s, update, caps, voice }: SettingsProps) {
   const toggles = [
+    ['voiceTyping', 'Voice typing', 'Click the mic to speak; what you say is written into the message box for you to check before sending.', !voice],
     ['transcribe', 'Transcribe voice messages', 'Write down what was said in each voice message, to read under its waveform. The chat model writes it.', !caps?.audio],
     ['boostQuiet', 'Boost quiet speech', 'Raise quiet speech, up to eight times louder. Only speech is measured, and loud speech is left as it is.', false],
     ['noiseSuppression', 'Noise suppression', 'Let the browser filter background noise out of what the microphone records. Some browsers ignore this.', false],
@@ -158,6 +161,11 @@ function VoiceTab({ settings: s, update, caps }: SettingsProps) {
   ] as const;
   return (
     <>
+      <div className="row-title">Voice typing</div>
+      <p className="help">
+        Needs a speech-to-text engine on this computer (a whisper.cpp build, same as the local model).
+        {!voice && <strong> None is set up right now, so voice typing is unavailable.</strong>}
+      </p>
       <div className="row-title">Transcription model</div>
       <p className="help">
         This server runs one model, which transcribes your voice when it has audio input.

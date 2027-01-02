@@ -5,6 +5,8 @@ export interface Config {
   port: number;
   llamaUrl: string;
   llamaApiKey: string;
+  /** Empty when no speech-to-text engine was found; voice typing stays off rather than pretend it works. */
+  whisperUrl: string;
   dataDir: string;
   webDir: string;
   trustProxy: boolean;
@@ -46,6 +48,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: int(env.PORT, 3000, 0),
     llamaUrl: (env.LLAMA_URL || 'http://127.0.0.1:8080').replace(/\/+$/, ''),
     llamaApiKey: env.LLAMA_API_KEY || '',
+    whisperUrl: (env.WHISPER_URL || '').replace(/\/+$/, ''),
     dataDir: resolve(root, env.DATA_DIR || 'data'),
     webDir: resolve(root, 'web/dist'),
     trustProxy: env.TRUST_PROXY === 'true',

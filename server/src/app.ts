@@ -12,6 +12,7 @@ import type { Config } from './config.js';
 import { KeyStore, type KeyRecord } from './keys.js';
 import { QueueFullError, RateLimiter, RequestQueue } from './limits.js';
 import { Llama, MODEL_OFF, ModelLoading } from './llama.js';
+import { Voice } from './voice.js';
 import { adjustFor, ProviderStore } from './providers.js';
 import { report } from './agent/report.js';
 import { callTool, listTools, readTarget } from './mcp.js';
@@ -65,6 +66,9 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   const app = Fastify({ logger: false, bodyLimit: config.maxBodyBytes, trustProxy: config.trustProxy });
   const keys = new KeyStore(config.dataDir);
   const llama = new Llama(config);
+  const voice = new Voice(config);
+  // Audio blobs from the mic, for voice typing; not JSON, so they need their own parser.
+  app.addContentTypeParser(['audio/webm', 'audio/ogg', 'audio/wav', 'audio/wave', 'audio/mp4', 'audio/mpeg'], { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
   const limiter = new RateLimiter(config.rateLimitPerMinute);
   const failures = new RateLimiter(config.authFailuresPerMinute);
   const queue = new RequestQueue(config.concurrency, config.queueSize, config.queuePerKey);
@@ -136,7 +140,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
   app.get('/api/info', { onRequest: authenticate }, async (req, reply) => {
     const admin = req.key!.admin;
     const externalModels = admin ? providers.modelIds() : [];
-    const base = { model: PUBLIC_MODEL, admin, maxTokens: config.maxTokens, maxBodyBytes: config.maxBodyBytes, externalModels, agent: admin && config.agentEnabled };
+    const base = { model: PUBLIC_MODEL, admin, maxTokens: config.maxTokens, maxBodyBytes: config.maxBodyBytes, externalModels, agent: admin && config.agentEnabled, voice: await voice.healthy() };
     try {
       if (!llama.enabled && (await llama.switchable())) return { ...base, capabilities: null, off: true };
       return { ...base, capabilities: await llama.capabilities() };
@@ -145,6 +149,17 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       // With an outside model available the app is still usable without llama-server.
       if (externalModels.length) return { ...base, capabilities: null };
       return fail(reply, 503, 'Server is not running or unreachable');
+    }
+  });
+
+  // Voice typing: a short recording from the mic, turned into the words it said.
+  app.post('/api/voice/transcribe', { onRequest: authenticate, bodyLimit: 25 * 1024 * 1024 }, async (req, reply) => {
+    if (!voice.configured) return fail(reply, 503, 'No speech-to-text engine is set up on this computer.');
+    if (!Buffer.isBuffer(req.body)) return fail(reply, 400, 'Send the recording as audio, not JSON.');
+    try {
+      return { text: await voice.transcribe(req.body, String(req.headers['content-type'] ?? '')) };
+    } catch (error) {
+      return fail(reply, 502, (error as Error).message);
     }
   });
 

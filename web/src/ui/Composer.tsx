@@ -1,6 +1,7 @@
 import { ArrowUp, Check, Mic, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MAX_SECONDS, record, toWav, type Recording } from '../lib/audio';
+import { transcribeAudio } from '../lib/api';
 import { uid } from '../lib/db';
 import { readFile } from '../lib/files';
 import { modelName } from '../lib/models';
@@ -12,6 +13,10 @@ import { AttachmentView } from './Messages';
 interface Props {
   settings: Settings;
   caps: Capabilities | null;
+  /** For voice typing's own call to the server; separate from whichever model is loaded. */
+  apiKey: string;
+  /** A speech-to-text engine is set up and reachable. */
+  voice: boolean;
   ready: boolean;
   generating: boolean;
   /** Admins see the models on the server; everyone else only ever sees Wolfras AI. */
@@ -65,6 +70,8 @@ export function Composer(props: Props) {
   const [problem, setProblem] = useState('');
   const [reading, setReading] = useState(false);
   const [recording, setRecording] = useState<Recording | null>(null);
+  // Same recorder either way; this says what to do with it once it stops.
+  const dictating = useRef(false);
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -111,8 +118,11 @@ export function Composer(props: Props) {
     sending.current = false;
   };
 
-  const startRecording = async () => {
+  const canDictate = settings.voiceTyping && props.voice;
+
+  const startRecording = async (dictate: boolean) => {
     setProblem('');
+    dictating.current = dictate;
     try {
       setRecording(await record(settings));
     } catch (e) {
@@ -127,7 +137,14 @@ export function Composer(props: Props) {
     setReading(true);
     try {
       const wav = await toWav(await current.stop(), settings.boostQuiet);
-      setFiles((f) => [...f, { id: uid(), kind: 'audio', name: 'Voice message', format: 'wav', ...wav }]);
+      if (dictating.current) {
+        const bytes = Uint8Array.from(atob(wav.data), (c) => c.charCodeAt(0));
+        const said = await transcribeAudio(props.apiKey, bytes);
+        if (said) setText((t) => (t && !/\s$/.test(t) ? `${t} ${said}` : t + said));
+        area.current?.focus();
+      } else {
+        setFiles((f) => [...f, { id: uid(), kind: 'audio', name: 'Voice message', format: 'wav', ...wav }]);
+      }
     } catch (e) {
       setProblem((e as Error).message);
     }
@@ -179,9 +196,9 @@ export function Composer(props: Props) {
             />
             <button className="round" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()}><Plus size={20} /></button>
             <button
-              className="round" aria-label="Record voice message" disabled={!caps?.audio || !props.ready}
-              title={caps?.audio ? 'Record voice message' : 'This model has no audio input'}
-              onClick={() => void startRecording()}
+              className="round" aria-label={canDictate ? 'Speak your message' : 'Record voice message'} disabled={(!canDictate && !caps?.audio) || !props.ready}
+              title={canDictate ? 'Speak your message' : caps?.audio ? 'Record voice message' : 'This model has no audio input, and no speech-to-text engine is set up'}
+              onClick={() => void startRecording(canDictate)}
             >
               <Mic size={18} />
             </button>

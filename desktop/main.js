@@ -18,6 +18,7 @@ let terminals = null;
 let window = null;
 let server = null;
 let llama = null;
+let whisper = null;
 let origin = '';
 let quitting = false;
 
@@ -41,6 +42,39 @@ function engine() {
   const name = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
   const builds = readdirSync(root).filter((f) => f.startsWith('llama-'));
   return ['engine', ...builds].map((f) => join(root, f, name)).find(existsSync);
+}
+
+// Voice typing's engine: a whisper.cpp build the owner supplies, same way as llama-server.
+const hasVoiceModel = (dir) => {
+  try {
+    return readdirSync(dir, { recursive: true }).some((f) => /^ggml-.*\.bin$/i.test(String(f).split(/[\\/]/).pop()));
+  } catch {
+    return false;
+  }
+};
+
+function whisperEngine() {
+  const name = process.platform === 'win32' ? 'whisper-server.exe' : 'whisper-server';
+  const builds = readdirSync(root).filter((f) => f.startsWith('whisper-'));
+  return builds.map((f) => join(root, f, name)).find(existsSync);
+}
+
+async function startWhisper(env) {
+  if (env.WHISPER_URL) return env.WHISPER_URL;
+  const exe = whisperEngine();
+  const models = [env.MODELS_DIR && resolve(root, env.MODELS_DIR), join(root, 'models'), join(parse(root).root, 'PortableAI', 'models')]
+    .filter(Boolean)
+    .find(hasVoiceModel);
+  if (!exe || !models) return '';
+  const model = readdirSync(models, { recursive: true })
+    .map(String)
+    .find((f) => /^ggml-.*\.bin$/i.test(f.split(/[\\/]/).pop()));
+  if (!model) return '';
+  const port = await freePort();
+  const args = ['--model', join(models, model), '--host', '127.0.0.1', '--port', String(port)];
+  whisper = spawn(exe, args, { stdio: 'ignore', windowsHide: true });
+  whisper.on('error', (e) => dialog.showErrorBox('The speech-to-text engine did not start', e.message));
+  return `http://127.0.0.1:${port}`;
 }
 
 const freePort = () =>
@@ -135,6 +169,7 @@ async function stopAll() {
   terminals?.stop();
   killTree(server);
   killTree(llama);
+  killTree(whisper);
 }
 
 const web = (url) => /^https?:\/\//i.test(url);
@@ -249,6 +284,8 @@ async function start() {
   env.TEMP = env.TMP = temp;
   const llamaUrl = await startEngine(env);
   if (llamaUrl) env.LLAMA_URL = llamaUrl;
+  const whisperUrl = await startWhisper(env);
+  if (whisperUrl) env.WHISPER_URL = whisperUrl;
   const url = await startServer(env);
   origin = new URL(url).origin;
   await window?.loadURL(url);
