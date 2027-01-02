@@ -47,7 +47,12 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
   const start = () => act({ type: 'go', url: 'https://duckduckgo.com/' }, true);
   const open = !!view?.open;
 
+  const clearData = () => {
+    if (confirm('Sign out and clear the data of the built-in browser? Your own Edge and Chrome are not touched.')) act({ type: 'clear' }, true);
+  };
+
   const exportData = async () => {
+    if (!confirm('The export holds your saved sign-ins and cookies from the built-in browser. Anyone who gets the file may be able to use your accounts. Export it?')) return;
     setExporting(true);
     setProblem('');
     try {
@@ -91,6 +96,12 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
         />
         <button type="button" aria-label="Close browser" title="Close the browser" disabled={!open} onClick={() => act({ type: 'close' })}><Power size={14} /></button>
       </form>
+      {(view?.paused || view?.active) && (
+        <div className="browser-ai" role="status">
+          <span>{view.paused ? 'You have control. The AI is paused.' : 'AI is browsing'}</span>
+          <button type="button" className="button small" onClick={() => act({ type: view.paused ? 'resume' : 'pause' })}>{view.paused ? 'Let AI continue' : 'Take over'}</button>
+        </div>
+      )}
       {problem && <pre className="run-error" role="alert">{problem}</pre>}
       {busy && <p className="help" role="status">Loading…</p>}
       <div className="browser-tools">
@@ -103,6 +114,7 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
           </select>
         </label>
         <button type="button" className="button small" onClick={exportData} disabled={exporting}><Download size={13} /> {exporting ? 'Exporting…' : 'Export data'}</button>
+        <button type="button" className="button small" onClick={clearData} disabled={busy}>Clear data</button>
       </div>
       {open && view!.image ? (
         <img
@@ -130,9 +142,24 @@ export function BrowserView({ apiKey }: { apiKey: string }) {
           <Globe size={30} />
           <strong>Type above to search or go to a page</strong>
           <button className="button small" onClick={start} disabled={busy}>Or open a blank page</button>
+          <div className="browser-links">
+            {[['DuckDuckGo', 'https://duckduckgo.com/'], ['Google', 'https://www.google.com/'], ['GitHub', 'https://github.com/'], ['Wikipedia', 'https://www.wikipedia.org/']].map(([name, url]) => (
+              <button key={name} type="button" className="button small" disabled={busy} onClick={() => act({ type: 'go', url }, true)}>{name}</button>
+            ))}
+          </div>
         </div>
       )}
-      <p className="help">The AI uses this same browser. Sign in here once and the sign-in is kept. It never reads your own Edge or Chrome, and pages on this computer or your home network are blocked.</p>
+      <p className="help">Shared with the AI, including sites you sign in to here. Your own Edge and Chrome stay private.</p>
+      <details className="help">
+        <summary>Learn more</summary>
+        Sign in here once and the sign-in is kept. Pages on this computer or your home network are blocked.
+      </details>
+      {!!view?.history?.length && (
+        <div className="browser-history">
+          <strong>Pages the AI read</strong>
+          {view.history.map((h, i) => <button key={i} type="button" title={h.url} onClick={() => act({ type: 'go', url: h.url }, true)}>{h.title || h.url}</button>)}
+        </div>
+      )}
     </div>
   );
 }

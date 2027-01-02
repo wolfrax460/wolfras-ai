@@ -1,6 +1,7 @@
 /** The frame around the chat: top bar, icon rail, command search and the approval card. */
-import { Bot, Box, FileText, Folder, Gauge, Globe, ListChecks, MessageSquare, Plug, Plus, Search, Settings as Cog, SunMoon, Terminal } from 'lucide-react';
+import { Bot, Box, FileText, Folder, Gauge, Globe, ListChecks, MessageSquare, Plug, Search, Settings as Cog, SunMoon, Terminal } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { listFiles, systemStats, type SystemStats } from '../lib/api';
 import * as approval from '../lib/approval';
 import { Logo, useDismiss } from './common';
@@ -15,7 +16,6 @@ export function Rail(props: { active: Section; agent: boolean; onPick: (s: Secti
   );
   return (
     <nav className="rail" aria-label="Sections">
-      {item('new', 'New', <Plus size={20} />)}
       {item('chats', 'Chats', <MessageSquare size={20} />)}
       {item('tasks', 'Tasks', <ListChecks size={20} />)}
       {props.agent && item('files', 'Files', <FileText size={20} />)}
@@ -32,19 +32,60 @@ export function Rail(props: { active: Section; agent: boolean; onPick: (s: Secti
 
 /** The folder this chat's AI reads and edits. */
 function FolderButton({ apiKey, folder, onFolder }: { apiKey: string; folder: string; onFolder: (folder: string) => void }) {
-  const pick = async () => {
-    // The desktop app has a real folder picker. It has no prompt().
-    const next = window.wolfrasDesktop
-      ? await window.wolfrasDesktop.pickFolder()
-      : prompt('Full path of the folder for this chat (leave empty for the built-in workspace):', folder);
-    if (next === null) return;
-    // The server says whether it can work there before the chat remembers it.
-    listFiles(apiKey, next, '').then(() => onFolder(next), (e: Error) => alert(e.message));
+  const [open, setOpen] = useState(false);
+  useDismiss(open, () => setOpen(false));
+  const recent = (): string[] => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem('wolfras-folders') ?? '[]');
+      return Array.isArray(saved) ? saved.filter((f): f is string => typeof f === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  const remember = (next: string) => {
+    const all = [...new Set([next, folder, ...recent()].filter(Boolean))].slice(0, 5);
+    try {
+      localStorage.setItem('wolfras-folders', JSON.stringify(all));
+    } catch {
+      // The list is only a shortcut.
+    }
+  };
+  // The server says whether it can work there before the chat remembers it.
+  const use = (next: string) => {
+    setOpen(false);
+    listFiles(apiKey, next, '').then(() => { remember(next); onFolder(next); }, (e: Error) => alert(e.message));
+  };
+  const browse = async () => {
+    const next = await window.wolfrasDesktop!.chooseFolder();
+    if (next !== null) use(next);
+  };
+  const pick = () => {
+    // The desktop app shows its own box below. It has no prompt().
+    if (window.wolfrasDesktop) return setOpen(true);
+    const next = prompt('Full path of the folder for this chat (leave empty for the built-in workspace):', folder);
+    if (next !== null) use(next);
   };
   return (
-    <button type="button" className="button" aria-label="Working folder" title={folder || 'Built-in workspace'} onClick={() => void pick()}>
+    <>
+    <button type="button" className="button" aria-label="Working folder" title={folder || 'Built-in workspace'} onClick={pick}>
       <Folder size={15} /> {folder ? folder.split(/[\\/]/).filter(Boolean).at(-1) : 'Workspace'}
     </button>
+      {open && createPortal(
+        <div className="backdrop" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <div className="folder-box" role="dialog" aria-label="Wolfras AI">
+            <strong>Wolfras AI</strong>
+            <p className="help">Which folder should the AI work in?</p>
+            {[...new Set([folder, ...recent()].filter(Boolean))].slice(0, 5).map((f) => (
+              <button key={f} type="button" aria-current={f === folder} onClick={() => use(f)}>{f}{f === folder ? ' (current)' : ''}</button>
+            ))}
+            <button type="button" onClick={() => void browse()}>Choose a folder…<small>The AI reads and edits the files in a folder you pick.</small></button>
+            <button type="button" onClick={() => use('')}>Private workspace<small>The app’s own built-in folder, apart from your projects.</small></button>
+            <button type="button" className="button" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

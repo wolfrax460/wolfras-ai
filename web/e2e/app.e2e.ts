@@ -151,7 +151,7 @@ await step('edit and regenerate keep earlier versions', async () => {
 });
 
 await step('shows a live status line with a timer', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('long '.repeat(1500));
   const status = reply().locator('.activity', { has: page.locator('.spinner') });
   await status.getByText('Writing the answer').waitFor();
@@ -163,7 +163,7 @@ await step('shows a live status line with a timer', async () => {
 });
 
 await step('stop ends a reply', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('long '.repeat(400));
   await reply().getByText('Hello from').waitFor();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -171,11 +171,11 @@ await step('stop ends a reply', async () => {
 });
 
 await step('browser tools run, and JavaScript is isolated', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('what time is it');
   await done();
   await reply().getByRole('button', { name: /checked the time/ }).waitFor();
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('use javascript');
   await done();
   const result = lastChat().messages.at(-1);
@@ -185,7 +185,7 @@ await step('browser tools run, and JavaScript is isolated', async () => {
 });
 
 await step('agent writes files, browses, and asks before clicking', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('save a note');
   await done();
   // The chat made its own workspace and wrote there.
@@ -205,7 +205,7 @@ await step('agent writes files, browses, and asks before clicking', async () => 
 });
 
 await step('runs shell commands with approval, helpers, and plan mode', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('run the shell');
   const card = page.getByRole('region', { name: 'Permission request' });
   await card.getByText('run_command').waitFor();
@@ -228,7 +228,7 @@ await step('runs shell commands with approval, helpers, and plan mode', async ()
 
 await step('works in a folder the user picks', async () => {
   const project = mkdtempSync(join(tmpdir(), 'wai-project-'));
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   page.removeAllListeners('dialog');
   page.once('dialog', (d) => void d.accept(project));
   await page.getByRole('button', { name: 'Working folder' }).click();
@@ -244,7 +244,7 @@ await step('works in a folder the user picks', async () => {
 });
 
 await step('a terminal to type in, a files view, and bypass mode', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await page.getByRole('tab', { name: 'Terminal' }).click();
   const input = page.getByRole('textbox', { name: 'Terminal command' });
   const out = page.getByLabel('Terminal output');
@@ -280,7 +280,7 @@ await step('a terminal to type in, a files view, and bypass mode', async () => {
   await box().fill('');
 
   await page.getByRole('combobox', { name: 'Permission mode' }).selectOption('bypass');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('run the shell');
   await done();
   assert.equal(await page.getByRole('region', { name: 'Permission request' }).count(), 0);
@@ -305,7 +305,7 @@ await step('an outside model can be picked and answers', async () => {
   writeFileSync(providersFile, JSON.stringify([{ name: 'acme', baseUrl: `${outside.url}/v1`, apiKey: 'sk-test', models: ['big-model'] }]));
   await page.reload();
   await page.getByRole('combobox', { name: 'Model' }).selectOption('acme::big-model');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await box().fill('hello outside');
   await page.keyboard.press('Enter');
   await reply().getByText('You said: hello outside').waitFor();
@@ -318,12 +318,12 @@ await step('an outside model can be picked and answers', async () => {
 });
 
 await step('queue, live view, command search, undo and advanced panel', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('long '.repeat(600));
   await page.locator('.running-card').waitFor();
   // A second chat starts at once, beside the first.
   const longId = await page.locator('.running-card strong').innerText();
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await box().fill('beside it');
   await box().press('Enter');
   await page.locator('.running-card').nth(1).waitFor();
@@ -346,7 +346,7 @@ await step('queue, live view, command search, undo and advanced panel', async ()
   assert.ok(fake.requests.some((r) => JSON.stringify(r).includes('steer this way')), 'the model was given the steering message');
   seen = chatCount();
 
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await ask('save a note');
   await done();
   // The browser panel: typing in the address bar is itself how you browse, no button needed first.
@@ -446,7 +446,7 @@ await step('system message, custom JSON and send-on-Enter', async () => {
   await page.locator('.modal textarea').nth(1).fill('.welcome h1 { letter-spacing: 3px; }');
   await toggle('Pre-fill KV cache after each response');
   await close();
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   assert.equal(await page.locator('.welcome h1').evaluate((e) => getComputedStyle(e).letterSpacing), '3px');
   await box().fill('line one');
   await box().press('Enter');
@@ -466,7 +466,7 @@ await step('LLM titles and tabs', async () => {
   await page.getByRole('radio', { name: 'Generate title with LLM' }).check();
   await toggle('Conversation tabs');
   await close();
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   await box().fill('give me a title');
   await box().press('Control+Enter');
   await page.locator('.sidebar li', { hasText: 'A short title' }).waitFor();
@@ -474,7 +474,7 @@ await step('LLM titles and tabs', async () => {
 });
 
 await step('attaches text, image, PDF and audio', async () => {
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas');
     c.width = c.height = 20;

@@ -136,6 +136,7 @@ export function Sidebar(props: Props) {
                   <>
                     <button className="title" title={c.folder || undefined} onClick={() => props.onOpen(c.id)}>
                       {c.title}
+                      <small aria-hidden="true">{new Date(c.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
                       {c.folder && !/[\\/]wolfras-workspaces[\\/]/.test(c.folder) && <small>{c.folder.split(/[\\/]/).filter(Boolean).at(-1)}</small>}
                     </button>
                     <button className="more" aria-label={`Options for ${c.title}`} onClick={() => setMenu(menu === c.id ? null : c.id)}>

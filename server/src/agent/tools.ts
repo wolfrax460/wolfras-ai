@@ -67,18 +67,18 @@ export function createAgent(config: Config) {
     browser_open: {
       description: 'Open a page in the agent browser and get its text and numbered elements.',
       properties: { url: text }, required: ['url'],
-      run: (a) => browser.open(str(a, 'url')),
+      run: (a) => browser.byAi(() => browser.open(str(a, 'url'))),
     },
-    browser_read: { description: 'Read the current browser page again.', properties: {}, required: [], run: () => browser.read() },
+    browser_read: { description: 'Read the current browser page again.', properties: {}, required: [], run: () => browser.byAi(() => browser.read()) },
     browser_click: {
       description: 'Click an element in the agent browser.',
       properties: { ref }, required: ['ref'], confirm: always,
-      run: (a) => browser.click(Number(a.ref)),
+      run: (a) => browser.byAi(() => browser.click(Number(a.ref))),
     },
     browser_type: {
       description: 'Type into a field in the agent browser, optionally pressing Enter.',
       properties: { ref, text, submit: { type: 'boolean' } }, required: ['ref', 'text'], confirm: always,
-      run: (a) => browser.type(Number(a.ref), str(a, 'text'), a.submit === true),
+      run: (a) => browser.byAi(() => browser.type(Number(a.ref), str(a, 'text'), a.submit === true)),
     },
     list_files: { description: 'List the files in your workspace folder.', properties: {}, required: [], run: () => files.search() },
     search_files: {

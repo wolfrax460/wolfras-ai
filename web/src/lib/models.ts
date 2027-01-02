@@ -14,6 +14,17 @@ export function modelName(id: string, style: 'short' | 'detailed' | 'raw'): stri
   return style === 'short' ? name : [org && `${org} /`, name, quant && `· ${quant}`].filter(Boolean).join(' ');
 }
 
+const PROVIDERS: Record<string, string> = { nvidia: 'NVIDIA', openai: 'OpenAI', openrouter: 'OpenRouter' };
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "nvidia::qwen/qwen4-35b-a3b" reads as "Qwen4 35b a3b" with the size in capitals and the provider after it. */
+export function friendlyExternal(id: string): string {
+  const [provider = '', model] = id.split('::');
+  if (!model) return id;
+  const words = model.slice(model.lastIndexOf('/') + 1).split(/[-_]/).map((w) => (/^\d+(\.\d+)?[bkm]$/i.test(w) ? w.toUpperCase() : capital(w)));
+  return `${words.join(' ')} (${PROVIDERS[provider.toLowerCase()] ?? capital(provider)})`;
+}
+
 export function familyOf(id: string): string {
   const head = /^[A-Za-z]+/.exec(parseModel(id).name)?.[0] ?? 'Other';
   return head.charAt(0).toUpperCase() + head.slice(1);

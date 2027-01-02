@@ -71,7 +71,7 @@ async function startWhisper(env) {
     .find((f) => /^ggml-.*\.bin$/i.test(f.split(/[\\/]/).pop()));
   if (!model) return '';
   const port = await freePort();
-  const args = ['--model', join(models, model), '--host', '127.0.0.1', '--port', String(port)];
+  const args = ['--model', join(models, model), '--host', '127.0.0.1', '--port', String(port), '--language', 'auto'];
   whisper = spawn(exe, args, { stdio: 'ignore', windowsHide: true });
   whisper.on('error', (e) => dialog.showErrorBox('The speech-to-text engine did not start', e.message));
   return `http://127.0.0.1:${port}`;
@@ -174,6 +174,45 @@ async function stopAll() {
 
 const web = (url) => /^https?:\/\//i.test(url);
 
+const escapeHtml = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+/** The loading screen shown before the real app has anything to show: the logo's two halves slide
+ * together, the name rises, and a line fills while the phase below changes. Pure vector, no image. */
+let splashLoaded = null;
+function splash(note) {
+  // Already on screen: change only the words, so the entrance does not play again.
+  if (splashLoaded) {
+    const script = `{ const m = document.getElementById('m'); if (m) m.textContent = ${JSON.stringify(note)}; }`;
+    void splashLoaded.then(() => window?.webContents.executeJavaScript(script)).catch(() => {});
+    return;
+  }
+  const html = `<!doctype html><body style="margin:0;background:#000;color:#fff;font:15px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh">
+<style>
+.tile{animation:pop .5s cubic-bezier(.2,1.4,.4,1) both;transform-origin:360px 774px}
+.l{animation:l .7s .1s cubic-bezier(.2,.9,.3,1.2) both}
+.r{animation:r .7s .1s cubic-bezier(.2,.9,.3,1.2) both,pulse 1.4s 2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.n{margin-top:18px;font-size:22px;animation:up .5s .5s both}
+.bar{width:160px;height:3px;background:#262626;margin-top:26px;border-radius:2px;overflow:hidden;animation:up .5s .5s both}
+.bar i{display:block;height:100%;background:#c4613f;transform-origin:left;animation:fill 1.4s .2s cubic-bezier(.2,.9,.3,1) both}
+#m{margin-top:12px;font-size:13px;color:#9aa3b5;height:18px;animation:up .5s .5s both}
+@keyframes pop{from{opacity:0;transform:scale(.5)}}
+@keyframes l{from{opacity:0;transform:translateX(-24px)}}
+@keyframes r{from{opacity:0;transform:translateX(24px)}}
+@keyframes up{from{opacity:0;transform:translateY(12px)}}
+@keyframes fill{from{transform:scaleX(0)}}
+</style>
+<svg viewBox="270 684 180 180" width="120" height="120" aria-hidden="true">
+<rect class="tile" x="270" y="684" width="180" height="180" rx="40" fill="#fff"></rect>
+<polygon class="l" fill="#0e0f1c" points="304,739 325,739 337,781 347,745 358,777 348,809 327,809"></polygon>
+<polygon class="r" fill="#c4613f" points="348,739 370,739 381,781 392,739 413,739 391,809 371,809"></polygon>
+</svg>
+<div class="n">Wolfras AI</div>
+<div class="bar"><i></i></div>
+<div id="m">${escapeHtml(note)}</div>`;
+  splashLoaded = window?.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
+}
+
 function createWindow() {
   window = new BrowserWindow({
     width: 1280,
@@ -198,8 +237,8 @@ function createWindow() {
     if (web(url)) void shell.openExternal(url);
   });
   window.on('closed', () => (window = null));
-  const note = '<body style="background:#000000;color:#ecedf5;font:16px system-ui;display:grid;place-items:center;height:95vh">Starting Wolfras AI…';
-  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(note)}`);
+  splashLoaded = null;
+  splash('Starting…');
 }
 
 // The page may only ask for these, and only our own page is answered.
@@ -214,6 +253,11 @@ ipcMain.handle('pick-folder', async (event) => {
   });
   if (response === 1) return '';
   if (response !== 0) return null;
+  const picked = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+  return picked.canceled ? null : picked.filePaths[0];
+});
+ipcMain.handle('choose-folder', async (event) => {
+  if (!ours(event)) return null;
   const picked = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
   return picked.canceled ? null : picked.filePaths[0];
 });
@@ -282,12 +326,16 @@ async function start() {
   const temp = join(data, 'temp');
   mkdirSync(temp, { recursive: true });
   env.TEMP = env.TMP = temp;
+  splash('Starting the offline model…');
   const llamaUrl = await startEngine(env);
   if (llamaUrl) env.LLAMA_URL = llamaUrl;
   const whisperUrl = await startWhisper(env);
   if (whisperUrl) env.WHISPER_URL = whisperUrl;
+  splash('Starting the server…');
   const url = await startServer(env);
   origin = new URL(url).origin;
+  // A short fade, so the app does not cut in.
+  await window?.webContents.executeJavaScript("document.body.style.transition='opacity .15s';document.body.style.opacity=0;new Promise((r)=>setTimeout(r,150))").catch(() => {});
   await window?.loadURL(url);
 }
 
@@ -298,7 +346,8 @@ else {
     window?.focus();
   });
   app.whenReady().then(start).catch((error) => {
-    dialog.showErrorBox('Wolfras AI could not start', error.message);
+    const choice = dialog.showMessageBoxSync({ type: 'error', title: 'Wolfras AI', message: 'Wolfras AI could not start', detail: error.message, buttons: ['Try again', 'Quit'], cancelId: 1 });
+    if (choice === 0) app.relaunch();
     app.quit();
   });
   app.on('window-all-closed', () => app.quit());

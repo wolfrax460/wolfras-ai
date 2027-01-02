@@ -63,6 +63,7 @@ await app.evaluate(({ dialog }, picked) => {
   dialog.showMessageBoxSync = (() => 1) as typeof dialog.showMessageBoxSync;
 }, work);
 await page.getByRole('button', { name: 'Working folder' }).click();
+await page.getByRole('button', { name: /Choose a folder/ }).click();
 await page.getByRole('button', { name: 'Working folder' }).filter({ hasText: 'wai-pick-' }).waitFor();
 assert.equal(await page.evaluate(() => confirm('again?')), false, 'confirm() goes to the native box');
 console.log('ok  folder picker and confirm box');
@@ -173,6 +174,7 @@ console.log('ok  a message from the phone is answered on the computer, and shown
 
 // In a folder of the owner's own, changing a file asks first.
 await page.getByRole('button', { name: 'Working folder' }).click();
+await page.getByRole('button', { name: /Choose a folder/ }).click();
 await page.getByRole('button', { name: 'Working folder' }).filter({ hasText: 'wai-pick-' }).waitFor();
 await phone.getByLabel('Message').fill('save a note');
 await phone.getByRole('button', { name: 'Send', exact: true }).click();

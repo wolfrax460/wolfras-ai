@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('wolfrasDesktop', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   confirm: (message) => ipcRenderer.sendSync('confirm', message),
   alert: (message) => ipcRenderer.sendSync('alert', message),
   keepAwake: (on) => ipcRenderer.invoke('keep-awake', on),

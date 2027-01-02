@@ -642,6 +642,11 @@ export function App({ initial }: { initial: Settings }) {
               {banners}
               <ApprovalCard />
               {composer}
+              <div className="starters">
+                {['Explain what is in my workspace folder', 'Find and fix errors in my project', 'Run my app and show me the log', 'Continue where I left off'].map((p) => (
+                  <button key={p} type="button" className="button" onClick={() => window.dispatchEvent(new CustomEvent('wolfras-prompt', { detail: p }))}>{p}</button>
+                ))}
+              </div>
             </div>
           ) : (
             <>

@@ -2,6 +2,7 @@
 interface Window {
   wolfrasDesktop?: {
     pickFolder: () => Promise<string | null>;
+    chooseFolder: () => Promise<string | null>;
     confirm: (message: string) => boolean;
     alert: (message: string) => void;
     keepAwake: (on: boolean) => Promise<void>;

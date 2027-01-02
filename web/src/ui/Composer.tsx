@@ -4,7 +4,7 @@ import { MAX_SECONDS, record, toWav, type Recording } from '../lib/audio';
 import { transcribeAudio } from '../lib/api';
 import { uid } from '../lib/db';
 import { readFile } from '../lib/files';
-import { modelName } from '../lib/models';
+import { friendlyExternal, modelName } from '../lib/models';
 import { THINKING } from '../lib/request';
 import type { Attachment, Capabilities, ModelEntry, Settings, ThinkingLevel } from '../lib/types';
 import { useDismiss } from './common';
@@ -72,6 +72,9 @@ export function Composer(props: Props) {
   const [recording, setRecording] = useState<Recording | null>(null);
   // Same recorder either way; this says what to do with it once it stops.
   const dictating = useRef(false);
+  /** Words heard so far, shown in the box while the owner is still speaking. */
+  const [heard, setHeard] = useState('');
+  const [finishing, setFinishing] = useState(false);
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -102,11 +105,20 @@ export function Composer(props: Props) {
   // "Add to chat" in the Files panel.
   useEffect(() => {
     const mention = (e: Event) => setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}@${(e as CustomEvent<string>).detail} `);
+    // A starter prompt fills the box; the person still decides whether to send it.
+    const starter = (e: Event) => {
+      setText((e as CustomEvent<string>).detail);
+      area.current?.focus();
+    };
     window.addEventListener('wolfras-mention', mention);
-    return () => window.removeEventListener('wolfras-mention', mention);
+    window.addEventListener('wolfras-prompt', starter);
+    return () => {
+      window.removeEventListener('wolfras-mention', mention);
+      window.removeEventListener('wolfras-prompt', starter);
+    };
   }, []);
 
-  const canSend = props.ready && !reading && (!!text.trim() || files.length > 0);
+  const canSend = props.ready && !reading && !finishing && !(recording && dictating.current) && (!!text.trim() || files.length > 0);
 
   const submit = async (value = text, attached = files) => {
     if (sending.current) return;
@@ -120,7 +132,43 @@ export function Composer(props: Props) {
 
   const canDictate = settings.voiceTyping && props.voice;
 
+  const join = (before: string, said: string) => (said && before && !/\s$/.test(before) ? `${before} ${said}` : before + said);
+  const listen = async (audio: Blob) => {
+    const wav = await toWav(audio, settings.boostQuiet);
+    const bytes = Uint8Array.from(atob(wav.data), (c) => c.charCodeAt(0));
+    const said = await transcribeAudio(props.apiKey, bytes);
+    // The engine marks silence and noises in square brackets, and breaks lines between phrases.
+    return said.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+  };
+
+  // Live words: send what is recorded so far, one request at a time.
+  useEffect(() => {
+    if (!recording || !dictating.current) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    const next = async () => {
+      try {
+        const audio = recording.snapshot();
+        if (audio.size) {
+          const said = await listen(audio);
+          if (live && said) setHeard(said);
+        }
+      } catch {
+        // A partial recording that cannot be read is skipped. The final one reports errors.
+      }
+      // Long recordings get too slow to repeat; the full text still arrives at the end.
+      if (live && Date.now() - started < 60_000) timer = setTimeout(next, 700);
+    };
+    timer = setTimeout(next, 900);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [recording]);
+
   const startRecording = async (dictate: boolean) => {
+    setHeard('');
     setProblem('');
     dictating.current = dictate;
     try {
@@ -134,15 +182,23 @@ export function Composer(props: Props) {
     const current = recording;
     if (!current) return;
     setRecording(null);
+    if (dictating.current) {
+      setFinishing(true);
+      try {
+        const said = await listen(await current.stop());
+        setText((t) => join(t, said));
+        area.current?.focus();
+      } catch (e) {
+        setProblem((e as Error).message);
+      }
+      setHeard('');
+      setFinishing(false);
+      return;
+    }
     setReading(true);
     try {
       const wav = await toWav(await current.stop(), settings.boostQuiet);
-      if (dictating.current) {
-        const bytes = Uint8Array.from(atob(wav.data), (c) => c.charCodeAt(0));
-        const said = await transcribeAudio(props.apiKey, bytes);
-        if (said) setText((t) => (t && !/\s$/.test(t) ? `${t} ${said}` : t + said));
-        area.current?.focus();
-      } else {
+      {
         setFiles((f) => [...f, { id: uid(), kind: 'audio', name: 'Voice message', format: 'wav', ...wav }]);
       }
     } catch (e) {
@@ -175,7 +231,7 @@ export function Composer(props: Props) {
         </div>
       )}
       <div className="input-bar">
-        {recording ? (
+        {recording && !dictating.current ? (
           <Meter
             recording={recording}
             onDone={() => void finishRecording()}
@@ -203,7 +259,8 @@ export function Composer(props: Props) {
               <Mic size={18} />
             </button>
             <textarea
-              ref={area} rows={1} value={text} placeholder="Type a message..." aria-label="Message"
+              ref={area} rows={1} value={join(text, heard)} readOnly={!!recording || finishing}
+              placeholder={recording ? 'Listening…' : 'Type a message...'} aria-label="Message"
               onChange={(e) => setText(e.target.value)}
               onPaste={(e) => {
                 if (e.clipboardData.files.length) {
@@ -225,9 +282,23 @@ export function Composer(props: Props) {
                 }
               }}
             />
+            {finishing && <span className="help" role="status">Writing it down…</span>}
+            {recording && (
+              <div className="dictation">
+                <Meter
+                  recording={recording}
+                  onDone={() => void finishRecording()}
+                  onCancel={() => {
+                    recording.cancel();
+                    setRecording(null);
+                    setHeard('');
+                  }}
+                />
+              </div>
+            )}
             {props.onMode && (
               <select
-                className={`model-picker ${settings.permissionMode === 'bypass' ? 'bypass' : ''}`} aria-label="Permission mode" title="What the AI may do without asking"
+                className={`model-picker ${settings.permissionMode === 'bypass' ? 'bypass' : ''}`} aria-label="Permission mode" title={settings.permissionMode === 'bypass' ? 'Commands run without asking you' : 'What the AI may do without asking'}
                 value={settings.permissionMode}
                 onChange={(e) => props.onMode!(e.target.value as Settings['permissionMode'])}
               >
@@ -254,7 +325,7 @@ export function Composer(props: Props) {
                 ))}
                 {props.externalModels.length > 0 && (
                   <optgroup label="External">
-                    {props.externalModels.map((id) => <option key={id} value={id}>{id.replace('::', ': ')}</option>)}
+                    {props.externalModels.map((id) => <option key={id} value={id} title={id.replace('::', ': ')}>{friendlyExternal(id)}</option>)}
                   </optgroup>
                 )}
                 {props.onAddApi && <option value="+api">+ Add API key…</option>}

@@ -491,7 +491,7 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
       const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
       const word = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 4000;
       const valid =
-        type === 'back' || type === 'forward' || type === 'reload' || type === 'close' ||
+        type === 'back' || type === 'forward' || type === 'reload' || type === 'close' || type === 'clear' || type === 'pause' || type === 'resume' ||
         (type === 'go' && word(url)) || (type === 'click' && number(x) && number(y)) ||
         (type === 'scroll' && number(dy)) || (type === 'key' && word(key)) || (type === 'text' && word(text));
       try {

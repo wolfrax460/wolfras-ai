@@ -281,6 +281,9 @@ export function useChat(
         conversation = { id, title, createdAt: now, updatedAt: now, leafId: null, folder, model: base.externalModel };
         creating.current = false;
       } else if (!elsewhere) conversation = { ...conversation, model: base.externalModel };
+      // A chat that opened with only a greeting is named from its first real request.
+      const greeting = /^(hi|hello|hey)( (there|claude|bro))?[\s!.?]*$/i;
+      if (greeting.test(conversation.title) && text.trim() && !greeting.test(text.trim())) conversation = { ...conversation, title: titleFrom(text) };
       const controller = start(conversation.id);
       if (!controller) return false;
       const path = pathTo(rows, conversation.leafId);

@@ -1,5 +1,5 @@
 /** A separate browser the agent drives: its own empty profile, never the user's logins. */
-import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { startProxy } from './proxy.js';
@@ -16,7 +16,7 @@ export type BrowserChoice = 'auto' | 'edge' | 'chrome';
 /** What the owner does in the Browser panel. */
 export type BrowserInput =
   | { type: 'go'; url: string }
-  | { type: 'back' | 'forward' | 'reload' | 'close' }
+  | { type: 'back' | 'forward' | 'reload' | 'close' | 'clear' | 'pause' | 'resume' }
   | { type: 'click'; x: number; y: number }
   | { type: 'scroll'; dy: number }
   | { type: 'key'; key: string }
@@ -35,6 +35,11 @@ export class AgentBrowser {
   private running: 'edge' | 'chrome' | null = null;
   private context: Promise<BrowserContext> | null = null;
   private closeProxy = () => {};
+  /** The owner has taken over: the AI's browser tools wait until this is lifted. */
+  private paused = false;
+  private working = 0;
+  private lastByAi = 0;
+  private history: { url: string; title: string }[] = [];
 
   constructor(private readonly options: BrowserOptions) {}
 
@@ -113,6 +118,24 @@ export class AgentBrowser {
     return `${await page.title()}\n${page.url()}\n\n${snapshot.text}\n\nElements:\n${snapshot.items || '(none)'}`;
   }
 
+  /** Every use of the browser by the AI goes through here, so the panel can show it and stop it. */
+  async byAi(action: () => Promise<string>): Promise<string> {
+    if (this.paused) throw new ToolError('The owner has taken over the browser. Wait for them to press "Let AI continue".');
+    this.working++;
+    try {
+      const result = await action();
+      const page = (await this.context)?.pages().at(-1);
+      const url = page?.url();
+      if (page && url && url !== 'about:blank' && this.history[0]?.url !== url) {
+        this.history = [{ url, title: await page.title().catch(() => '') }, ...this.history].slice(0, 20);
+      }
+      return result;
+    } finally {
+      this.working--;
+      this.lastByAi = Date.now();
+    }
+  }
+
   async open(url: string): Promise<string> {
     if (!/^https?:\/\//i.test(url)) throw new ToolError('Only http and https URLs can be opened');
     const page = await this.page();
@@ -143,16 +166,22 @@ export class AgentBrowser {
   /** A picture of the page for the panel. Never starts the browser by itself. */
   async view() {
     const choice = this.choice();
+    const ai = { paused: this.paused, active: this.working > 0 || Date.now() - this.lastByAi < 8000, history: this.history };
     const context = await this.context?.catch(() => null);
     const page = context?.pages().at(-1);
-    if (!page) return { open: false as const, choice };
+    if (!page) return { open: false as const, choice, ...ai };
     const image = await page.screenshot({ type: 'jpeg', quality: 60, timeout: 5000 }).catch(() => null);
     const size = page.viewportSize() ?? { width: 1280, height: 720 };
-    return { open: true as const, choice, running: this.running, url: page.url(), title: await page.title().catch(() => ''), ...size, image: image?.toString('base64') ?? null };
+    return { open: true as const, choice, ...ai, running: this.running, url: page.url(), title: await page.title().catch(() => ''), ...size, image: image?.toString('base64') ?? null };
   }
 
   async input(action: BrowserInput): Promise<void> {
     if (action.type === 'close') return this.close();
+    if (action.type === 'pause' || action.type === 'resume') {
+      this.paused = action.type === 'pause';
+      return;
+    }
+    if (action.type === 'clear') return this.clearData();
     const page = await this.page();
     const wait = { waitUntil: 'domcontentloaded' as const, timeout: 30_000 };
     if (action.type === 'go') await page.goto(address(action.url), wait);
@@ -163,6 +192,15 @@ export class AgentBrowser {
     else if (action.type === 'scroll') await page.mouse.wheel(0, action.dy);
     else if (action.type === 'key') await page.keyboard.press(action.key);
     else if (action.type === 'text') await page.keyboard.insertText(action.text);
+  }
+
+  /** Removes the saved sign-ins and history of this app's own browsers. The owner's Edge and Chrome are elsewhere. */
+  private async clearData(): Promise<void> {
+    await this.close();
+    for (const folder of ['agent-browser', 'agent-browser-chrome']) {
+      rmSync(join(this.options.dataDir, folder), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+    this.history = [];
   }
 
   /** Closes the browser (so its files are not mid-write) and zips its saved sign-ins. */

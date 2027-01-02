@@ -79,6 +79,8 @@ export async function toWav(blob: Blob, boost: boolean) {
 
 export interface Recording {
   level: () => number;
+  /** What has been recorded so far, while still recording. */
+  snapshot: () => Blob;
   stop: () => Promise<Blob>;
   cancel: () => void;
 }
@@ -101,7 +103,7 @@ export async function record(options: { noiseSuppression: boolean; echoCancellat
   const recorder = new MediaRecorder(stream);
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => chunks.push(e.data);
-  recorder.start();
+  recorder.start(500);
 
   const release = () => {
     stream.getTracks().forEach((t) => t.stop());
@@ -112,6 +114,7 @@ export async function record(options: { noiseSuppression: boolean; echoCancellat
       analyser.getFloatTimeDomainData(data);
       return Math.min(1, Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length) * 6);
     },
+    snapshot: () => new Blob(chunks, { type: recorder.mimeType }),
     stop: () =>
       new Promise((resolve) => {
         recorder.onstop = () => {

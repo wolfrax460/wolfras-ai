@@ -112,6 +112,10 @@ export interface BrowserView {
   width?: number;
   height?: number;
   image?: string | null;
+  paused?: boolean;
+  /** The AI used the browser in the last few seconds. */
+  active?: boolean;
+  history?: { url: string; title: string }[];
 }
 export const browserView = (key: string) => json<BrowserView>('/api/browser', key);
 export const browserInput = (key: string, action: object) => json<BrowserView>('/api/browser', key, { method: 'POST', json: action });

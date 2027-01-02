@@ -101,7 +101,7 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
       <div className="claude-status">
         <span role="status" className="claude-dot-row">
           <span className={`claude-dot ${view.settings.enabled && view.listening ? 'on' : view.settings.enabled ? 'idle' : 'off'}`} aria-hidden="true" />
-          {!view.settings.enabled ? 'Claude is not connected to this computer.' : view.listening ? `${view.status} · Claude is listening` : view.status}
+          {!view.settings.enabled ? 'Claude is not connected to this computer.' : view.listening ? `${view.status} · Claude is listening` : view.status === 'Connected' ? 'Waiting for Claude' : view.status}
         </span>
         <button className="button small" onClick={onSettings}>Set up</button>
       </div>
@@ -128,7 +128,7 @@ export function ClaudeView({ apiKey, view, onSettings }: { apiKey: string; view:
       </div>
       {view.settings.enabled && !view.listening && (
         <div className="claude-hint">
-          <span className="help">Claude is not listening. In claude.ai, send this once:</span>
+          <span className="help">In claude.ai, send this once:</span>
           <button className="button small" onClick={() => void copyText(STARTER)}><Copy size={13} /> Copy message</button>
         </div>
       )}

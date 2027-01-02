@@ -25,6 +25,19 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #splash img { border-radius: 22px; }
 #splash strong { font-size: 20px; letter-spacing: .2px; }
 #splash.out { opacity: 0; pointer-events: none; }
+#splash .tile { animation: splash-pop .5s cubic-bezier(.2,1.4,.4,1) both; transform-origin: 360px 774px; }
+#splash .l { animation: splash-left .7s .1s cubic-bezier(.2,.9,.3,1.2) both; }
+#splash .r { animation: splash-right .7s .1s cubic-bezier(.2,.9,.3,1.2) both, splash-pulse 1.4s 2s ease-in-out infinite; }
+#splash strong { animation: splash-up .5s .4s both; }
+#splash .bar { width: 160px; height: 3px; }
+#splash .bar i { display: block; height: 100%; background: #c4613f; transform-origin: left; animation: splash-fill 1.4s .2s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes splash-pop { from { opacity: 0; transform: scale(.5); } }
+@keyframes splash-left { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes splash-right { from { opacity: 0; transform: translateX(24px); } }
+@keyframes splash-up { from { opacity: 0; transform: translateY(12px); } }
+@keyframes splash-fill { from { transform: scaleX(0); } }
+@keyframes splash-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } }
 
 
 #shell { display: flex; flex-direction: column; height: 100dvh; }
