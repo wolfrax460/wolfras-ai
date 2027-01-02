@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import type { BrowserInput } from './agent/browser.js';
 import { freemem, totalmem } from 'node:os';
 import { existsSync } from 'node:fs';
@@ -459,6 +460,10 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
     app.get<{ Querystring: { folder?: string; path?: string; filter?: string } }>('/api/files', { onRequest: adminOnly }, async (req) =>
       inChat(req.query.folder, () =>
         req.query.filter ? { matches: agent.names(req.query.filter) } : { entries: agent.list(req.query.path ?? '') }));
+    app.get<{ Querystring: { folder?: string; path?: string } }>('/api/files/media', { onRequest: adminOnly }, async (req, reply) => {
+      const { file, type } = await inChat(req.query.folder, () => agent.media(req.query.path ?? ''));
+      return reply.type(type).header('x-content-type-options', 'nosniff').send(createReadStream(file));
+    });
     app.get<{ Querystring: { folder?: string; path?: string } }>('/api/files/content', { onRequest: adminOnly }, async (req) =>
       inChat(req.query.folder, () => ({ text: agent.read(req.query.path ?? '') })));
     /** The owner's own edit. "was" is what they started from, so a change made meanwhile is not lost. */
@@ -592,7 +597,8 @@ export function buildApp(config: Config, log: (line: string) => void = console.l
         return inChat(folder, async () => {
           if (agent.needsApproval(name, input) && approved !== true) return { needsApproval: true, sandboxed: agent.isSandboxed(name, input), edit: agent.isEdit(name) };
           try {
-            return { text: await agent.call(name, input, approved === true) };
+            const out = await agent.call(name, input, approved === true);
+            return typeof out === 'string' ? { text: out } : out;
           } catch (error) {
             const message = (error as Error).message ?? 'failed';
             if (message.startsWith('FAILED:')) return { text: message };

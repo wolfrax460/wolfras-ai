@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { AgentBrowser, type BrowserChoice, type BrowserInput } from './browser.js';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { sep } from 'node:path';
+import { generateImage, makeVideo, mediaFile, view } from './media.js';
 import { runCode } from './code.js';
 import { WorkingFolder } from './folder.js';
 import { REPORT_RULE } from './report.js';
@@ -14,13 +15,15 @@ import type { Config } from '../config.js';
 
 type Args = Record<string, unknown>;
 
+type Picture = { text: string; image?: string; files?: string[] };
+
 interface Tool {
   description: string;
   properties: Record<string, { type: string; description?: string }>;
   required: string[];
   /** Acts on the outside world, so the user must say yes each time. */
   confirm?: (args: Args) => boolean;
-  run: (args: Args) => Promise<string> | string;
+  run: (args: Args) => Promise<string | Picture> | string | Picture;
 }
 
 const str = (args: Args, name: string) => {
@@ -40,7 +43,7 @@ export function createAgent(config: Config) {
   });
   /** Changing the user's own folder needs a yes; the agent's scratch folder does not. */
   const inUserFolder = () => folder.userOwned();
-  const browser = new AgentBrowser({ dataDir: config.dataDir, headless: config.browserHeadless, executable: config.browserPath, extensionDir: join(config.rootDir, 'extension') });
+  const browser = new AgentBrowser({ dataDir: config.dataDir, headless: config.browserHeadless, executable: config.browserPath, extensionDir: join(config.rootDir, 'extension'), file: (name) => files.path(name) });
   const shell = createShell({ root: config.rootDir, allowHostShell: config.allowHostShell, timeoutSeconds: config.commandTimeoutSeconds }, files);
   const searchKeys: SearchKeys = { tavily: config.tavilyKey, brave: config.braveKey };
 
@@ -71,16 +74,57 @@ export function createAgent(config: Config) {
       properties: { url: text }, required: ['url'],
       run: (a) => browser.byAi(() => browser.open(str(a, 'url'))),
     },
-    browser_read: { description: 'Read the current browser page again.', properties: {}, required: [], run: () => browser.byAi(() => browser.read()) },
+    browser_read: { description: 'Read the current browser page again.', properties: { from: { type: 'integer', description: 'Where to continue long page text' } }, required: [], run: (a) => browser.byAi(() => browser.read(Math.max(0, Math.trunc(Number(a.from)) || 0))) },
     browser_click: {
       description: 'Click an element in the agent browser.',
       properties: { ref }, required: ['ref'], confirm: always,
       run: (a) => browser.byAi(() => browser.click(Number(a.ref))),
     },
     browser_type: {
-      description: 'Type into a field in the agent browser, optionally pressing Enter.',
+      description: 'Replace the text of a field or rich editor. A new line is typed as Shift+Enter; submit presses Enter.',
       properties: { ref, text, submit: { type: 'boolean' } }, required: ['ref', 'text'], confirm: always,
       run: (a) => browser.byAi(() => browser.type(Number(a.ref), str(a, 'text'), a.submit === true)),
+    },
+    browser_key: {
+      description: 'Press a key or shortcut, such as Enter, Escape, Tab, ArrowDown, Ctrl+A or Ctrl+Enter. Give ref to focus an element first.',
+      properties: { key: text, ref }, required: ['key'], confirm: always,
+      run: (a) => browser.byAi(() => browser.key(str(a, 'key'), Number(a.ref) || undefined)),
+    },
+    browser_scroll: {
+      description: 'Scroll up or down to see more. amount is in screens (default 0.8). Give ref to scroll the box holding that element.',
+      properties: { direction: text, amount: { type: 'number' }, ref }, required: ['direction'],
+      run: (a) => browser.byAi(() => browser.scroll(str(a, 'direction'), Number(a.amount) || undefined, Number(a.ref) || undefined)),
+    },
+    browser_wait: {
+      description: 'Wait until some text appears, or with no text until a text field appears (up to 40 seconds).',
+      properties: { text, seconds: { type: 'integer' } }, required: [],
+      run: (a) => browser.byAi(() => browser.wait(typeof a.text === 'string' ? a.text : '', Number(a.seconds) || undefined)),
+    },
+    browser_screenshot: { description: 'See a picture of the current page.', properties: {}, required: [], run: () => browser.byAi(() => browser.screenshot()) },
+    browser_upload: {
+      description: "Upload a file from this chat's folder. ref is the file field or the button that opens the file picker.",
+      properties: { ref, path: text }, required: ['ref', 'path'], confirm: always,
+      run: (a) => browser.byAi(() => browser.upload(Number(a.ref), str(a, 'path'))),
+    },
+    show_file: {
+      description: 'Show a picture, video or audio file from this chat\'s folder inside the chat.',
+      properties: { path: text }, required: ['path'],
+      run: (a) => (mediaFile((n) => files.path(n), str(a, 'path')), { text: 'Shown in the chat.', files: [str(a, 'path')] }),
+    },
+    view_image: {
+      description: 'Look at a picture file in this chat\'s folder, such as one received from the user.',
+      properties: { path: text }, required: ['path'],
+      run: (a) => view((n) => files.path(n), str(a, 'path')),
+    },
+    generate_image: {
+      description: 'Make a picture from a description with the free Pollinations service. It is saved and shown in the chat.',
+      properties: { prompt: text }, required: ['prompt'], confirm: inUserFolder,
+      run: (a) => generateImage((n) => files.path(n), str(a, 'prompt')),
+    },
+    make_video: {
+      description: 'Make or edit video with ffmpeg; the result is saved and shown in the chat. operation: slideshow (pictures, with fades), merge (clips, without sound), trim, gif (video to GIF), mp4 (GIF to MP4) or add_audio. inputs are files in this chat\'s folder. seconds is per picture, or the length for trim.',
+      properties: { operation: text, inputs: { type: 'array' }, audio: text, text, seconds: { type: 'number' }, start: { type: 'number' } }, required: ['operation', 'inputs'], confirm: inUserFolder,
+      run: (a) => makeVideo((n) => files.path(n), { operation: str(a, 'operation'), inputs: Array.isArray(a.inputs) ? a.inputs.map(String) : [], audio: typeof a.audio === 'string' ? a.audio : undefined, text: typeof a.text === 'string' ? a.text : undefined, seconds: Number(a.seconds) || undefined, start: Number(a.start) || undefined }),
     },
     list_files: { description: 'List the files in your workspace folder.', properties: {}, required: [], run: () => files.search() },
     search_files: {
@@ -175,6 +219,7 @@ export function createAgent(config: Config) {
     within: <T>(chosen: string | undefined, run: () => T): T => folder.within(chosen, run),
     chosen: () => folder.chosen(),
     home: () => folder.home(),
+    media: (name: string) => mediaFile((n) => plain.path(n), name),
     list: (dir: string) => plain.list(dir),
     names: (filter: string) => plain.names(filter),
     read: (name: string) => plain.read(name),
@@ -251,7 +296,7 @@ export function createAgent(config: Config) {
       const target = (args.target ?? shell.targets()[0]) as Target;
       return shell.targets().includes(target) && shell.sandboxed(target);
     },
-    async call(name: string, args: Args, approved: boolean): Promise<string> {
+    async call(name: string, args: Args, approved: boolean): Promise<string | Picture> {
       const tool = Object.hasOwn(tools, name) ? tools[name] : undefined;
       if (!tool) throw new ToolError('Unknown tool');
       if (tool.confirm?.(args) && !approved) throw new ToolError('The user has not approved this action');

@@ -660,7 +660,7 @@ export function App({ initial }: { initial: Settings }) {
                 }}
               >
                 <div className="column">
-                  <Messages chat={chat} showWork={settings.showWork} showStats={settings.showStats} />
+                  <Messages apiKey={settings.apiKey} chat={chat} showWork={settings.showWork} showStats={settings.showStats} />
                 </div>
               </div>
               <div className="dock column">

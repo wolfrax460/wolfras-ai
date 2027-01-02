@@ -6,7 +6,7 @@ import type { Settings } from './types';
 
 export interface Tool {
   definition: { type: 'function'; function: { name: string; description: string; parameters: object } };
-  run: (args: Record<string, unknown>, signal: AbortSignal) => Promise<string>;
+  run: (args: Record<string, unknown>, signal: AbortSignal, attach?: (out: { image?: string; media?: { path: string; folder?: string }[] }) => void) => Promise<string>;
 }
 
 const define = (name: string, description: string, properties: object, required: string[], run: Tool['run']): Tool => ({
@@ -77,7 +77,7 @@ export const BUILTINS: Tool[] = [
 async function serverTools(key: string, mode: Settings['permissionMode'], folder?: string, chat?: approval.Approval['chat']): Promise<Tool[]> {
   return (await agentTools(key)).tools.map((definition) => ({
     definition,
-    run: async (args, signal) => {
+    run: async (args, signal, attach) => {
       const { name } = definition.function;
       let out = await agentCall(key, name, args, false, signal, folder);
       if (out.needsApproval) {
@@ -87,6 +87,7 @@ async function serverTools(key: string, mode: Settings['permissionMode'], folder
         }
         out = await agentCall(key, name, args, true, signal, folder);
       }
+      if (out.image || out.files) attach?.({ image: out.image, media: out.files?.map((path) => ({ path, folder })) });
       return out.text ?? '';
     },
   }));
@@ -105,7 +106,7 @@ const todoTool = define(
 
 /** What plan mode may use: nothing that changes anything. */
 export const READ_ONLY = new Set([
-  'current_time', 'search_chats', 'web_search', 'fetch_page', 'browser_open', 'browser_read',
+  'current_time', 'search_chats', 'web_search', 'fetch_page', 'browser_open', 'browser_read', 'browser_scroll', 'browser_wait', 'browser_screenshot', 'view_image', 'show_file',
   'list_files', 'search_files', 'read_file', 'command_output', 'todo_write',
 ]);
 

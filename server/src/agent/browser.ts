@@ -1,7 +1,7 @@
 /** The browser the agent drives. By default a separate one with its own empty profile; "My browser" is the owner's, through an extension. */
-import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
+import { chromium, type BrowserContext, type Download, type Frame, type Page } from 'playwright-core';
 import { MyBrowser } from './mybrowser.js';
 import { startProxy } from './proxy.js';
 import { ToolError } from './workspace.js';
@@ -13,7 +13,14 @@ export interface BrowserOptions {
   executable: string;
   /** Where the "My browser" extension is, to show in the setup steps. */
   extensionDir?: string;
+  /** Turns a name in the chat's folder into a full path, refusing anything outside it. */
+  file: (name: string) => string;
 }
+
+const FIELD = 'textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), [contenteditable]:not([contenteditable="false"]), [role=textbox]';
+const KEYS: Record<string, string> = { ctrl: 'Control', control: 'Control', cmd: 'Meta', meta: 'Meta', shift: 'Shift', alt: 'Alt', esc: 'Escape', escape: 'Escape', enter: 'Enter', tab: 'Tab', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', space: 'Space' };
+/** "ctrl+a" becomes "Control+a". */
+export const combo = (key: string) => key.split('+').map((k) => KEYS[k.trim().toLowerCase()] ?? k.trim()).join('+');
 
 export type BrowserChoice = 'auto' | 'edge' | 'chrome' | 'mine';
 /** What the owner does in the Browser panel. */
@@ -45,6 +52,10 @@ export class AgentBrowser {
   private history: { url: string; title: string }[] = [];
 
   readonly mine: MyBrowser;
+  /** Which frame each element number of the last reading belongs to. */
+  private refs = new Map<number, Frame>();
+  private downloads: Download[] = [];
+  private script = '';
 
   constructor(private readonly options: BrowserOptions) {
     this.mine = new MyBrowser(options.dataDir, () => this.choice() === 'mine', options.extensionDir);
@@ -74,7 +85,7 @@ export class AgentBrowser {
     const common = {
       headless: this.options.headless,
       proxy: { server: proxy.url },
-      acceptDownloads: false,
+      acceptDownloads: true,
       args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic'],
     };
     const wanted = this.choice();
@@ -88,6 +99,9 @@ export class AgentBrowser {
         const context = await chromium.launchPersistentContext(profile, { ...common, ...how });
         context.on('close', () => ((this.context = null), (this.running = null)));
         this.running = name;
+        const watch = (page: Page) => page.on('download', (d) => this.downloads.push(d));
+        context.pages().forEach(watch);
+        context.on('page', watch);
         return context;
       } catch {
         // Try the next browser.
@@ -107,34 +121,64 @@ export class AgentBrowser {
     return context.pages().at(-1) ?? context.newPage();
   }
 
-  /** The page's text plus a numbered list of what can be clicked or typed into. */
-  async read(): Promise<string> {
-    if (this.choice() === 'mine') return this.mine.read();
+  /** The page's text plus a numbered list of what can be clicked or typed into, frames included. */
+  async read(from = 0): Promise<string> {
+    if (this.choice() === 'mine') return this.mine.read(from);
     const page = await this.page();
     await page.waitForLoadState('domcontentloaded');
-    // A string, so the server's compiler does not need browser types.
-    const snapshot = (await page.evaluate(`(() => {
-      const found = [...document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link]')]
-        .filter((el) => el.getClientRects().length && el.type !== 'hidden').slice(0, 60);
-      document.querySelectorAll('[data-wolf]').forEach((el) => el.removeAttribute('data-wolf'));
-      const items = found.map((el, i) => {
-        el.setAttribute('data-wolf', String(i + 1));
-        const label = el.getAttribute('aria-label') || el.innerText || el.placeholder || el.name || el.value || '';
-        return '[' + (i + 1) + '] ' + el.tagName.toLowerCase() + (el.type ? ':' + el.type : '') + ' ' + String(label).trim().replace(/\\s+/g, ' ').slice(0, 80);
-      });
-      return { text: (document.body?.innerText || '').slice(0, 4000), items: items.join('\\n') };
-    })()`)) as { text: string; items: string };
-    return `${await page.title()}\n${page.url()}\n\n${snapshot.text}\n\nElements:\n${snapshot.items || '(none)'}`;
+    // The same function the extension runs, sent as text so the compiler needs no browser types.
+    this.script ||= readFileSync(join(this.options.extensionDir!, 'page.js'), 'utf8').replace(/^export /gm, '');
+    this.refs.clear();
+    let text = '';
+    const items: string[] = [];
+    for (const frame of page.frames()) {
+      const main = frame === page.mainFrame();
+      const arg = JSON.stringify({ start: this.refs.size, from: main ? from : 0, frames: false });
+      const shot = (await frame.evaluate(`(() => { ${this.script}\nreturn injectedSnapshot(${arg}); })()`).catch(() => null)) as { text: string; items: string; count: number } | null;
+      if (!shot) continue;
+      for (let i = 0; i < shot.count; i++) this.refs.set(this.refs.size + 1, frame);
+      if (main) text = shot.text;
+      else if (shot.text.trim()) text += `\n\n[Frame]\n${shot.text.slice(0, 2000)}`;
+      if (shot.items) items.push(shot.items);
+    }
+    const saved = await this.saveDownloads();
+    return `${await page.title()}\n${page.url()}\n\n${text}\n\nElements:\n${items.join('\n') || '(none)'}${saved}`;
+  }
+
+  /** Done inside the AI's action, so files land in that chat's folder. */
+  private async saveDownloads(): Promise<string> {
+    let note = '';
+    for (const download of this.downloads.splice(0)) {
+      const clean = basename(download.suggestedFilename()).replace(/[^\p{L}\p{N} ._-]+/gu, '_').replace(/^\.+/, '') || 'file';
+      const ext = extname(clean);
+      let name = `downloads/${clean}`;
+      for (let i = 2; existsSync(this.options.file(name)); i++) name = `downloads/${clean.slice(0, clean.length - ext.length)} ${i}${ext}`;
+      try {
+        await download.saveAs(this.options.file(name));
+        note += `\nDownloaded: ${name}`;
+      } catch (error) {
+        note += `\nDownload failed: ${(error as Error).message.split('\n')[0]}`;
+      }
+    }
+    return note;
+  }
+
+  /** Gives a page that renders late a moment to finish. Chat sites never go fully quiet, so this is capped. */
+  private async settle(): Promise<void> {
+    const page = await this.page();
+    await page.waitForTimeout(500);
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
   }
 
   /** Every use of the browser by the AI goes through here, so the panel can show it and stop it. */
-  async byAi(action: () => Promise<string>): Promise<string> {
+  async byAi<T>(action: () => Promise<T>): Promise<T> {
     if (this.paused) throw new ToolError('The owner has taken over the browser. Wait for them to press "Let AI continue".');
     this.working++;
     try {
       const result = await action();
       let seen: { url: string; title: string } | null = null;
-      if (this.choice() === 'mine') {
+      if (this.choice() === 'mine' && typeof result === 'string') {
         // The answer starts with the title and the address.
         const [title = '', url = ''] = result.split('\n');
         seen = { url, title };
@@ -156,29 +200,107 @@ export class AgentBrowser {
     if (!/^https?:\/\//i.test(url)) throw new ToolError('Only http and https URLs can be opened');
     if (this.choice() === 'mine') return this.mine.open(url);
     const page = await this.page();
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    // A link that is a file starts a download, which Playwright reports as a failed load.
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch((error: Error) => {
+      if (!/Download is starting/.test(error.message)) throw error;
+    });
+    await this.settle();
     return this.read();
   }
 
   private async element(ref: number) {
-    const target = (await this.page()).locator(`[data-wolf="${Math.trunc(ref)}"]`);
-    if (!(await target.count())) throw new ToolError('No element with that number. Read the page again.');
+    const target = this.refs.get(Math.trunc(ref))?.locator(`[data-wolf="${Math.trunc(ref)}"]`);
+    if (!target || !(await target.count())) throw new ToolError('No element with that number. Read the page again.');
     return target.first();
   }
 
   async click(ref: number): Promise<string> {
     if (this.choice() === 'mine') return this.mine.click(ref);
     await (await this.element(ref)).click({ timeout: 8000 });
-    await (await this.page()).waitForTimeout(700);
+    await this.settle();
     return this.read();
   }
 
   async type(ref: number, text: string, submit: boolean): Promise<string> {
     if (this.choice() === 'mine') return this.mine.type(ref, text, submit);
     const target = await this.element(ref);
-    await target.fill(text, { timeout: 8000 });
-    if (submit) await target.press('Enter');
-    await (await this.page()).waitForTimeout(700);
+    const page = await this.page();
+    await target.click({ timeout: 8000 });
+    // Empties the field, and refuses anything that cannot be typed into.
+    await target.fill('', { timeout: 8000 });
+    // Real key presses, which React and Vue notice. Very long text goes in a line at a time.
+    for (const [i, line] of text.replaceAll('\r\n', '\n').split('\n').entries()) {
+      if (i) await page.keyboard.press('Shift+Enter');
+      if (text.length > 600) await page.keyboard.insertText(line);
+      else await page.keyboard.type(line, { delay: 20 });
+    }
+    if (submit) await page.keyboard.press('Enter');
+    await this.settle();
+    return this.read();
+  }
+
+  async key(key: string, ref?: number): Promise<string> {
+    if (this.choice() === 'mine') return this.mine.key(combo(key), ref);
+    if (ref) await (await this.element(ref)).focus({ timeout: 8000 });
+    await (await this.page()).keyboard.press(combo(key));
+    await this.settle();
+    return this.read();
+  }
+
+  async scroll(direction: string, amount?: number, ref?: number): Promise<string> {
+    if (direction !== 'up' && direction !== 'down') throw new ToolError('"direction" is "up" or "down"');
+    const screens = Math.min(Math.max(amount || 0.8, 0.1), 20);
+    if (this.choice() === 'mine') return this.mine.scroll(direction, screens, ref);
+    const page = await this.page();
+    const size = page.viewportSize() ?? { width: 1280, height: 720 };
+    // The wheel scrolls whatever is under the pointer, including a box inside the page.
+    if (ref) await (await this.element(ref)).hover({ timeout: 8000 });
+    else await page.mouse.move(size.width / 2, size.height / 2);
+    await page.mouse.wheel(0, (direction === 'up' ? -1 : 1) * screens * size.height);
+    await this.settle();
+    return this.read();
+  }
+
+  /** Waits for some text, or with none for a text field. */
+  async wait(text: string, seconds?: number): Promise<string> {
+    const end = Date.now() + Math.min(Math.max(seconds || 15, 1), 40) * 1000;
+    const mine = this.choice() === 'mine';
+    for (;;) {
+      let found = false;
+      if (mine) {
+        const page = await this.mine.read();
+        found = text ? page.includes(text) : /^\[\d+\] (textarea|\S+:editable|\S+:textbox|input:(text|search|email))/m.test(page);
+      } else {
+        for (const frame of (await this.page()).frames()) {
+          const target = text ? frame.getByText(text) : frame.locator(FIELD);
+          found ||= await target.filter({ visible: true }).count().then((n) => n > 0, () => false);
+        }
+      }
+      if (found) return this.read();
+      if (Date.now() > end) return `Not found before the time ran out.\n\n${await this.read()}`;
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  }
+
+  async screenshot(): Promise<{ text: string; image: string }> {
+    if (this.choice() === 'mine') return this.mine.screenshot();
+    const page = await this.page();
+    const image = await page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', timeout: 10_000 });
+    return { text: `Screenshot of ${page.url()}. The picture follows if the model can see images; otherwise use browser_read.`, image: `data:image/jpeg;base64,${image.toString('base64')}` };
+  }
+
+  async upload(ref: number, path: string): Promise<string> {
+    const file = this.options.file(path);
+    if (!existsSync(file)) throw new ToolError('No such file in this chat\'s folder');
+    if (this.choice() === 'mine') return this.mine.upload(ref, file);
+    const target = await this.element(ref);
+    const page = await this.page();
+    if (await target.evaluate('(el) => el.tagName === "INPUT" && el.type === "file"')) await target.setInputFiles(file);
+    else {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), target.click({ timeout: 8000 })]);
+      await chooser.setFiles(file);
+    }
+    await this.settle();
     return this.read();
   }
 

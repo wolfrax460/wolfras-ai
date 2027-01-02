@@ -65,7 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     keepAliveMs: int(env.KEEPALIVE_MS, 15_000),
     agentEnabled: env.AGENT_ENABLED !== 'false',
     workspaceDir: resolve(root, env.WORKSPACE_DIR || resolve(root, env.DATA_DIR || 'data', 'workspace')),
-    browserHeadless: env.BROWSER_HEADLESS === 'true',
+    browserHeadless: env.BROWSER_HEADLESS !== 'false',
     browserPath: env.BROWSER_PATH || '',
     tavilyKey: env.TAVILY_API_KEY || '',
     braveKey: env.BRAVE_API_KEY || '',

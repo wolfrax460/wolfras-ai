@@ -5,6 +5,7 @@ import { diff as diffLines } from '../lib/diff';
 import { siblingsOf } from '../lib/tree';
 import type { Attachment, Message } from '../lib/types';
 import type { Chat } from '../lib/useChat';
+import { mediaBlob } from '../lib/api';
 import { copyText } from './common';
 import { Markdown } from './Markdown';
 
@@ -87,6 +88,32 @@ interface Turn {
   replies: Message[];
 }
 
+function Media({ apiKey, path, folder }: { apiKey: string; path: string; folder?: string }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let made = '';
+    let gone = false;
+    mediaBlob(apiKey, path, folder).then(
+      (blob) => !gone && setUrl((made = URL.createObjectURL(blob))),
+      (e: Error) => !gone && setError(e.message),
+    );
+    return () => {
+      gone = true;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [apiKey, path, folder]);
+  const name = path.split('/').pop();
+  const size = { maxWidth: '100%', maxHeight: 420, borderRadius: 8, display: 'block' } as const;
+  if (error || !url) return <p>{name}: {error || 'loading'}</p>;
+  return (
+    <figure style={{ margin: '8px 0' }}>
+      {/\.(mp4|webm)$/i.test(path) ? <video src={url} controls style={size} /> : /\.(mp3|wav|ogg)$/i.test(path) ? <audio src={url} controls /> : <img src={url} alt={name} style={size} />}
+      <figcaption><a href={url} download={name}>{name}</a></figcaption>
+    </figure>
+  );
+}
+
 export function toTurns(messages: Message[]): Turn[] {
   const turns: Turn[] = [];
   for (const m of messages) {
@@ -163,7 +190,7 @@ function Stats({ replies }: { replies: Message[] }) {
   );
 }
 
-function Reply(props: { chat: Chat; replies: Message[]; streaming: boolean; since: number; showWork: boolean; showStats: boolean }) {
+function Reply(props: { apiKey: string; chat: Chat; replies: Message[]; streaming: boolean; since: number; showWork: boolean; showStats: boolean }) {
   const { chat, replies, streaming, showWork } = props;
   const answers = replies.filter((r) => r.role === 'assistant');
   if (!answers.length && !streaming) return null;
@@ -185,6 +212,7 @@ function Reply(props: { chat: Chat; replies: Message[]; streaming: boolean; sinc
         ),
       )}
       {live && !liveId && <Activity steps={[]} showWork={showWork} live={live} />}
+      {replies.flatMap((r) => r.media ?? []).map((m, i) => <Media key={m.path + i} apiKey={props.apiKey} {...m} />)}
       {!streaming && (
         <div className="actions">
           <Branches chat={chat} message={answers[0]!} />
@@ -201,14 +229,14 @@ function Reply(props: { chat: Chat; replies: Message[]; streaming: boolean; sinc
   );
 }
 
-export function Messages({ chat, showWork, showStats }: { chat: Chat; showWork: boolean; showStats: boolean }) {
+export function Messages({ apiKey, chat, showWork, showStats }: { apiKey: string; chat: Chat; showWork: boolean; showStats: boolean }) {
   const turns = toTurns(chat.visible);
   return (
     <>
       {turns.map((t, i) => (
         <div key={t.user?.id ?? i} className="turn">
           {t.user && <UserMessage chat={chat} message={t.user} />}
-          <Reply
+          <Reply apiKey={apiKey}
             chat={chat}
             replies={t.replies}
             streaming={chat.generatingHere && i === turns.length - 1}

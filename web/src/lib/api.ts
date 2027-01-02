@@ -1,5 +1,8 @@
 import type { ModelEntry, ServerInfo, Timings, ToolCall } from './types';
 
+export const mediaBlob = async (key: string, path: string, folder?: string) =>
+  (await send('/api/files/media?' + new URLSearchParams({ path, ...(folder !== undefined ? { folder } : {}) }), key)).blob();
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -78,7 +81,7 @@ export interface AgentDefinition {
 }
 export const agentTools = (key: string) => json<{ tools: AgentDefinition[] }>('/api/agent/tools', key);
 export const agentCall = (key: string, name: string, args: unknown, approved: boolean, signal?: AbortSignal, folder?: string) =>
-  json<{ text?: string; needsApproval?: boolean; sandboxed?: boolean; edit?: boolean }>('/api/agent/call', key, {
+  json<{ text?: string; image?: string; files?: string[]; needsApproval?: boolean; sandboxed?: boolean; edit?: boolean }>('/api/agent/call', key, {
     method: 'POST',
     json: { name, arguments: args, approved, folder },
     signal,

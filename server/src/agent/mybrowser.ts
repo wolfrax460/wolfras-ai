@@ -31,15 +31,16 @@ export interface SharedTab {
 export interface Page extends SharedTab {
   text?: string;
   items?: string;
+  image?: string;
 }
-type Command = { cmd: 'info' | 'read' } | { cmd: 'open'; url: string } | { cmd: 'click'; ref: number } | { cmd: 'type'; ref: number; text: string; submit: boolean };
+type Command = { cmd: 'info' } | { cmd: 'screenshot' } | { cmd: 'upload'; ref: number; path: string } | { cmd: 'read'; from?: number } | { cmd: 'key'; key: string; ref?: number } | { cmd: 'scroll'; direction: string; amount?: number; ref?: number } | { cmd: 'open'; url: string } | { cmd: 'click'; ref: number } | { cmd: 'type'; ref: number; text: string; submit: boolean };
 type Message = { type?: unknown; code?: unknown; token?: unknown; tab?: unknown; id?: unknown; ok?: unknown; page?: unknown; error?: unknown };
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const same = (a: string, b: string) => timingSafeEqual(Buffer.from(hash(a)), Buffer.from(hash(b)));
 
 export class MyBrowser {
-  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   /** The one authenticated connection. */
   private socket: WebSocket | null = null;
   private tab: SharedTab | null = null;
@@ -230,12 +231,35 @@ export class MyBrowser {
   /** The same layout as the built-in browser's read(). The address is checked again, after any redirect. */
   private async format(page: Page): Promise<string> {
     await assertPublic(page.url);
-    return `${page.title}\n${page.url}\n\n${String(page.text ?? '').slice(0, 4000)}\n\nElements:\n${page.items || '(none)'}`;
+    return `${page.title}\n${page.url}\n\n${String(page.text ?? '').slice(0, 8100)}\n\nElements:\n${page.items || '(none)'}`;
   }
 
-  async read(): Promise<string> {
+  async read(from = 0): Promise<string> {
     await this.checked();
-    return this.format(await this.request({ cmd: 'read' }));
+    return this.format(await this.request({ cmd: 'read', from }));
+  }
+
+  async screenshot(): Promise<{ text: string; image: string }> {
+    await this.checked();
+    const page = await this.request({ cmd: 'screenshot' });
+    await assertPublic(page.url);
+    if (!page.image?.startsWith('data:image/jpeg;base64,')) throw new ToolError('No picture came back. Reload the extension.');
+    return { text: 'Screenshot of ' + page.url + '. The picture follows if the model can see images; otherwise use browser_read.', image: page.image };
+  }
+
+  async upload(ref: number, path: string): Promise<string> {
+    await this.checked();
+    return this.format(await this.request({ cmd: 'upload', ref: Math.trunc(ref), path }));
+  }
+
+  async key(key: string, ref?: number): Promise<string> {
+    await this.checked();
+    return this.format(await this.request({ cmd: 'key', key, ref }));
+  }
+
+  async scroll(direction: string, amount?: number, ref?: number): Promise<string> {
+    await this.checked();
+    return this.format(await this.request({ cmd: 'scroll', direction, amount, ref }));
   }
 
   async open(url: string): Promise<string> {

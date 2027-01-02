@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Wolfras AI: My browser",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Lets Wolfras AI on this computer see and use one tab that you choose.",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApL6DQu7gS5COaazpLvaWOZ6rlN/IyaBssaX0v20saeIb11uFn4eVqxZzQN2U/tr9SLpiu/KwR5SkdJIWqdD2rOA+o3SDE7h6o0y/gIFd6hLASJUAPFCPN/Rz9QXsXbVXUM8quIkyggdm5MAhrJ/wGaPsD+7j9Lg/RjsSX41VmzhScISviGWjmMRTaEzuFOEXQY2khr36ccf6foZas1eRuR4oIJZBLg2zbm32oGOBlEUXAIzqkXC+194wxsLjyq7ucImVYJvUM51C2mAhvCKI9KEZ/YmkQ+BhDsT5YHjeRk6kPvfQi5e6VBLil0gOicw1lleI+GuDHHDCTfYGyjKQKQIDAQAB",
-  "permissions": ["activeTab", "scripting", "storage", "alarms", "declarativeNetRequestWithHostAccess"],
+  "permissions": ["debugger", "activeTab", "scripting", "storage", "alarms", "declarativeNetRequestWithHostAccess"],
   "optional_host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_popup": "popup.html", "default_title": "Wolfras AI: share this tab" }

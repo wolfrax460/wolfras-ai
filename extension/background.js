@@ -1,6 +1,7 @@
 // Connects one tab you choose to Wolfras AI on this computer. It has no cookie or password access,
 // and it acts only on the tab kept in storage.session.
 import { injectedAct, injectedLeaving, injectedMark, injectedSnapshot } from './page.js';
+import { pressKey, screenshot, typeText, upload } from './debug.js';
 
 const DEFAULT_PORT = 3000;
 const NO_APP = 'Could not reach the app. Check that it is running, that "My browser" is selected in its Browser tab, and that the port matches.';
@@ -162,6 +163,27 @@ async function settle(tabId) {
   for (let i = 0; i < 60 && (await chrome.tabs.get(tabId)).status !== 'complete'; i++) await sleep(250);
 }
 
+/** Attached only while one command runs, then let go. */
+async function debugging(tabId, work) {
+  const target = { tabId };
+  await chrome.debugger.attach(target, '1.3');
+  const send = (method, params) => chrome.debugger.sendCommand(target, method, params);
+  const chooser = () => new Promise((done, fail) => {
+    const listen = (source, method, params) => {
+      if (source.tabId !== tabId || method !== 'Page.fileChooserOpened') return;
+      chrome.debugger.onEvent.removeListener(listen);
+      done(params);
+    };
+    chrome.debugger.onEvent.addListener(listen);
+    setTimeout(() => fail(new Error('That element did not open a file picker')), 8000);
+  });
+  try {
+    return await work(send, chooser);
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+}
+
 async function run(message, from) {
   const tabId = await shared();
   if (tabId === null) throw new Error('No tab is shared');
@@ -181,10 +203,23 @@ async function run(message, from) {
     if (!samePage && (await inPage(tabId, injectedLeaving, false).catch(() => false))) {
       throw new Error('The page did not load. It may be unreachable, blocked, or a download.');
     }
-  } else if (message.cmd === 'click' || message.cmd === 'type') {
+  } else if (message.cmd === 'screenshot') {
+    const tab = await describe(tabId);
+    if (!isPublic(tab.url)) throw new Error('This page is blocked');
+    const image = await debugging(tabId, (send) => screenshot(send));
+    await stillShared();
+    return { ...tab, image };
+  } else if (['click', 'type', 'key', 'scroll', 'upload'].includes(message.cmd)) {
     if (!isPublic((await describe(tabId)).url)) throw new Error('This page is blocked');
-    const done = await inPage(tabId, injectedAct, { kind: message.cmd, ref: message.ref, text: message.text, submit: message.submit });
+    const kind = { type: 'focus', key: 'guard', upload: null }[message.cmd] ?? (message.cmd === 'upload' ? null : message.cmd);
+    const done = kind && await inPage(tabId, injectedAct, { kind, ref: message.ref, direction: message.direction, amount: message.amount });
     if (done?.error) throw new Error(done.error);
+    if (message.cmd === 'type') await debugging(tabId, (send) => typeText(send, message.text, message.submit));
+    if (message.cmd === 'key') {
+      if (/^(ctrl|control|meta|cmd)\+v$/i.test(message.key)) throw new Error('Paste is not available. Use browser_type.');
+      await debugging(tabId, (send) => pressKey(send, message.key));
+    }
+    if (message.cmd === 'upload') await debugging(tabId, (send, chooser) => upload(send, chooser, message.ref, message.path));
     await settle(tabId);
   } else if (message.cmd !== 'read') throw new Error('Unknown command');
   await stillShared();
@@ -192,7 +227,7 @@ async function run(message, from) {
   if (!isPublic(tab.url)) throw new Error('The page led to a blocked address');
   let page;
   try {
-    page = await inPage(tabId, injectedSnapshot);
+    page = await inPage(tabId, injectedSnapshot, { from: message.from || 0 });
   } catch {
     throw new Error('The page could not be read. It may be blocked, still loading, or a browser page.');
   }

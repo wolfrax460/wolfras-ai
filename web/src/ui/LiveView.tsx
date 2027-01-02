@@ -14,7 +14,7 @@ export type LiveTab = 'Claude' | 'Code' | 'Files' | 'Terminal' | 'Browser' | 'Lo
 export type ToolStep = Extract<Step, { kind: 'tool' }>;
 
 const SHELL = new Set(['run_command', 'run_code', 'run_javascript', 'command_output', 'stop_command']);
-const WEB = new Set(['browser_open', 'browser_read', 'browser_click', 'browser_type', 'fetch_page', 'web_search', 'http_request']);
+const WEB = new Set(['browser_open', 'browser_read', 'browser_click', 'browser_type', 'browser_key', 'browser_scroll', 'browser_wait', 'browser_screenshot', 'browser_upload', 'fetch_page', 'web_search', 'http_request']);
 
 const argument = (step: ToolStep) => {
   try {

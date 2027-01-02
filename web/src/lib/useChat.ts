@@ -183,7 +183,10 @@ export function useChat(
             const tool = tools.find((t) => t.definition.function.name === call.function.name);
             try {
               if (!tool) throw new Error('Unknown tool');
-              result.content = await tool.run(JSON.parse(call.function.arguments || '{}'), signal);
+              result.content = await tool.run(JSON.parse(call.function.arguments || '{}'), signal, (out) => {
+                if (out.image) result.images = [out.image];
+                if (out.media) result.media = out.media;
+              });
             } catch (e) {
               result.content = `Error: ${(e as Error).message}`;
             }

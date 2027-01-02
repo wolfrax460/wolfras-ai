@@ -92,6 +92,10 @@ export interface Message {
   toolCalls?: ToolCall[];
   toolCallId?: string;
   toolName?: string;
+  /** Pictures and videos to show in the chat. */
+  media?: { path: string; folder?: string }[];
+  /** Pictures a tool returned, such as a screenshot. */
+  images?: string[];
   attachments?: Attachment[];
   timings?: Timings;
   note?: string;
